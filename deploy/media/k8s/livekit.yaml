@@ -1,0 +1,96 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: livekit-config
+data:
+  livekit.yaml: |
+    port: 7880
+
+    rtc:
+      tcp_port: 7881
+
+      # ホストのネットワークを直接使うため、ポート範囲を使える。
+      # docker-compose 側で1ポートに寄せているのは Docker Desktop で
+      # 範囲を publish すると起動が遅くなるからであり、ここでは事情が違う。
+      # 参加者1人あたり2ポートを使う。
+      port_range_start: 50000
+      port_range_end: 50200
+
+      # ノードの外向きIPをクライアントに配る。
+      use_external_ip: true
+
+    redis:
+      address: redis:6379
+
+    # 内蔵 TURN（design/09_runtime_spec.md §6.4）。
+    # 有効にする場合、TLS は 443 で cobalt 本体と衝突する。
+    # 逃がし方は design/05_non_functional.md §8.1 の表を参照。
+    turn:
+      enabled: false
+
+    webhook:
+      api_key: cobalt
+      # cobalt 本体の受け口。名前空間をまたぐ場合は FQDN で。
+      urls:
+        - http://cobalt.cobalt.svc.cluster.local:3000/meeting/events
+
+    logging:
+      level: info
+      json: true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: livekit
+  labels: { app: livekit }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: livekit }
+  template:
+    metadata:
+      labels: { app: livekit }
+    spec:
+      # 中継のポートを実際に届かせるために要る。オーケストレータの
+      # ネットワーク抽象を挟むと、多数のUDPポートが通らない
+      # （design/05_non_functional.md §8.1）。
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      containers:
+        - name: livekit
+          image: livekit/livekit-server:v1.9
+          args: ["--config", "/etc/livekit/livekit.yaml"]
+          env:
+            - name: LIVEKIT_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: livekit-keys
+                  key: keys
+          ports:
+            - { name: signaling, containerPort: 7880 }
+            - { name: ice-tcp, containerPort: 7881 }
+          volumeMounts:
+            - { name: config, mountPath: /etc/livekit }
+          readinessProbe:
+            httpGet: { path: /, port: 7880 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /, port: 7880 }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests: { cpu: "500m", memory: "512Mi" }
+            limits: { memory: "2Gi" }
+      volumes:
+        - name: config
+          configMap: { name: livekit-config }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: livekit
+spec:
+  selector: { app: livekit }
+  ports:
+    - { name: signaling, port: 7880, targetPort: 7880 }

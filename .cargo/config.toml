@@ -1,0 +1,10 @@
+# このリポジトリだけに効く cargo 設定。機械全体の ~/.cargo/config.toml とは
+# 併合され、ここの指定が優先される。
+
+[env]
+# sccache のサーバは既定で10分無操作だと終了する。cobalt のリンクはそれより
+# 長くかかることがあり、その間は1件も要求が来ないため、リンクの最中に
+# サーバが落ちて次の呼び出しが
+# 「server looks like it shut down unexpectedly, compiling locally instead」
+# と警告し、キャッシュが効かなくなっていた。0 で終了しない。
+SCCACHE_IDLE_TIMEOUT = "0"

@@ -1,0 +1,26 @@
+[package]
+name = "cobalt-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono = { workspace = true }
+# チャットとWikiのMarkdownを描画する。既定の機能のみで、HTMLの通過は
+# こちらで落とす（markdown.rs 参照）。
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+rand = { workspace = true }
+serde = { workspace = true }
+base64 = { workspace = true }
+hmac = { workspace = true }
+sha1 = { workspace = true }
+sha2 = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+
+# The crate is shared with the WASM bundle, where the random source has to be
+# routed to the browser's crypto API explicitly. The UI mints no identifiers,
+# but it links the code that can.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.2", features = ["js"] }

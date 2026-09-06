@@ -1,0 +1,26 @@
+[package]
+name = "cobalt-mail"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cobalt-core = { workspace = true }
+
+chrono = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+# 受信は IMAP／POP3、送信は SMTP。いずれも外部のメールサーバが相手で、
+# cobalt は本文と添付を保持しない（07 §6.3）。
+async-imap = { version = "0.11", default-features = false, features = ["runtime-tokio"] }
+async-native-tls = { version = "0.5", default-features = false, features = ["runtime-tokio"] }
+futures = "0.3"
+lettre = { version = "0.11", default-features = false, features = [
+    "smtp-transport", "tokio1-native-tls", "builder", "hostname",
+] }
+# MIME の解釈と組み立て。
+mail-parser = "0.11"
+# HTML メールの無害化（05 §6.4）と、外部画像の抑止（E-08-17）。
+ammonia = "4"

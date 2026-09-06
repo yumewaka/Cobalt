@@ -1,0 +1,98 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/cobalt-core",
+    "crates/cobalt-db",
+    "crates/cobalt-mail",
+    "crates/cobalt-storage",
+    "crates/cobalt-app",
+    "crates/cobalt-server",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+cobalt-core = { path = "crates/cobalt-core" }
+cobalt-db = { path = "crates/cobalt-db" }
+cobalt-mail = { path = "crates/cobalt-mail" }
+cobalt-storage = { path = "crates/cobalt-storage" }
+cobalt-app = { path = "crates/cobalt-app" }
+
+leptos = "0.8"
+leptos_meta = "0.8"
+leptos_router = "0.8"
+leptos_axum = "0.8"
+server_fn = { version = "0.8", features = ["axum-no-default"] }
+axum = { version = "0.8", features = ["macros"] }
+tokio = { version = "1", features = ["full"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["trace", "fs", "compression-gzip"] }
+tower-cookies = "0.11"
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde", "js"] }
+# Pinned exactly: the `wasm-bindgen` CLI that cargo-leptos 0.3.5 drives speaks
+# schema 0.2.117, and the schema versions have to match to the patch. Raise
+# both together with the toolchain, never one alone.
+wasm-bindgen = "=0.2.117"
+web-sys = "=0.3.94"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "2"
+anyhow = "1"
+rand = "0.8"
+
+# Server-only. The embedded file database (01 §7): SurrealDB over RocksDB.
+surrealdb = { version = "3", features = ["kv-rocksdb"] }
+argon2 = "0.5"
+# 保存時の暗号化（05 §6.1）。鍵は環境変数から供給し、DBには置かない。
+aes-gcm = "0.11"
+base64 = "0.22"
+# 空き容量の表示（S-14-1 C-14-03）。SurrealDB が既に引いているものを直接使う。
+sysinfo = { version = "0.37", default-features = false, features = ["disk"] }
+sha2 = "0.10"
+# 参加トークン（HS256）と中継の資格情報（HMAC-SHA1）の署名。
+# 09 §6.3・§6.4。どちらも共有秘密を鍵に使う。
+hmac = "0.12"
+sha1 = "0.10"
+
+# The Leptos application is built into both the SSR server binary and the WASM
+# hydration bundle; `cargo leptos` drives the two-target build.
+[[workspace.metadata.leptos]]
+name = "cobalt"
+bin-package = "cobalt-server"
+lib-package = "cobalt-app"
+site-root = "target/site"
+site-pkg-dir = "pkg"
+# 組み立てた成果物の名前に内容のハッシュを入れる。
+#
+# 名前が版ごとに変わらないと、ブラウザは手元の写しを使い続ける。実際、実機
+# 確認の3日間で**直した修正が届かないまま同じ不具合を3度報告させた**
+# （スタックの番地が1バイトも変わっていないことで気づいた）。名前が変われば
+# 古い実体を使いようがない。サーバ側は `LEPTOS_HASH_FILES=true` で読む。
+hash-files = true
+style-file = "crates/cobalt-app/style/main.scss"
+assets-dir = "crates/cobalt-app/public"
+site-addr = "127.0.0.1:3000"
+reload-port = 3001
+bin-features = []
+bin-default-features = false
+lib-features = ["hydrate"]
+lib-default-features = false
+
+# 開発ビルドのリンク時間はデバッグ情報の量でほぼ決まる。依存クレートの分は
+# 自分たちのコードを追うのに使わないので落とし、cobalt-* だけ残す。
+# デバッグ用バイナリが 164MB あったのが主因で、リンクに1時間かかっていた。
+[profile.dev.package."*"]
+debug = false
+
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1

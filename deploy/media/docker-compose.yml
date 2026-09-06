@@ -1,0 +1,76 @@
+# F-11（Web会議）の見通し確認用のメディア基盤。
+#
+#   cobalt本体 ── LiveKit ── Redis ── Egress
+#
+# 本番の構成ではない。ローカルで S-10-2／S-10-3 を作る前に、
+# 接続・トークン・録画の道筋を確かめるためのもの。
+#
+#   docker compose up -d
+#   docker compose logs -f livekit
+#
+# 停止と後片付け:
+#   docker compose down -v
+
+name: cobalt-media
+
+services:
+  redis:
+    image: redis:8-alpine
+    # Egress との仕事のやり取りに使う。SFU 単体なら不要。
+    command: redis-server --save "" --appendonly no
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # 通知（webhook）の中身を目で見るための受け口。検証専用で、本番には置かない。
+  #   docker compose logs -f webhook-echo
+  webhook-echo:
+    image: mendhak/http-https-echo:37
+    environment:
+      HTTP_PORT: "8080"
+    ports:
+      - "8080:8080"
+
+  livekit:
+    image: livekit/livekit-server:v1.9
+    # 版は固定して運用する（design/HANDOFF.md「F-11 が前提とするメディアサーバ」）。
+    command: --config /etc/livekit.yaml
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      # 秘密を設定ファイルに置かない。<キー>: <秘密> の形。
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?LIVEKIT_API_KEY が未設定}: ${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET が未設定}"
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7880:7880"        # シグナリング（cobalt が渡す接続先）
+      - "7881:7881"        # ICE/TCP
+      - "7882:7882/udp"    # ICE/UDP（1ポートに集約。livekit.yaml の注記を参照）
+    healthcheck:
+      # /rtc/validate は認証を要さず、生きていれば応答する。
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:7880/"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  egress:
+    image: livekit/egress:v1.9
+    depends_on:
+      livekit:
+        condition: service_healthy
+    environment:
+      EGRESS_CONFIG_FILE: /etc/egress.yaml
+      LIVEKIT_API_KEY: "${LIVEKIT_API_KEY:?}"
+      LIVEKIT_API_SECRET: "${LIVEKIT_API_SECRET:?}"
+    volumes:
+      - ./egress.yaml:/etc/egress.yaml:ro
+      - ./out:/out          # 録画の出力先。cobalt はここから取り込む
+    # Egress は内部でブラウザを動かして画面を合成するため、
+    # この権限が要る。付けないと合成録画の要求が失敗する。
+    cap_add:
+      - SYS_ADMIN
+    # ブラウザは既定の 64MB の共有メモリでは足りない。
+    shm_size: 1gb

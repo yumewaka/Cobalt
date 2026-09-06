@@ -1,0 +1,62 @@
+# LiveKit サーバの設定（F-11 の見通し確認用）
+#
+# 秘密は書かない。API キーと秘密は環境変数 LIVEKIT_KEYS から与える
+# （design/05_non_functional.md §6.1 と同じ方針）。
+
+port: 7880
+
+rtc:
+  # ICE/TCP。UDP が通らない環境の受け皿。
+  tcp_port: 7881
+
+  # ICE/UDP を「1ポートに集約する」モード。
+  # 既定は 50000-60000 の範囲だが、Docker Desktop でその幅を publish すると
+  # 起動が極端に遅くなる。ここでは 1 ポートに寄せる。
+  # これを設定している間、port_range_start/end は使われない。
+  udp_port: 7882
+
+  # ローカル検証では外部IPの自動検出をしない。
+  # 有効なままだと、到達できない候補をクライアントに配ってしまう。
+  use_external_ip: false
+
+redis:
+  address: redis:6379
+
+# 内蔵 TURN。
+#
+# design/09_runtime_spec.md §6.4 の「内蔵か外部か」はここで切り替える。
+# 有効にするとクライアントは LiveKit が発行する資格情報で中継へ入るため、
+# §6.4 の HMAC は使わない。外部 coturn を立てる場合はここを無効のままにし、
+# cobalt が資格情報を作る。
+#
+# TLS には証明書とドメインが要るのでローカルでは無効。到達性の確認は
+# 実環境でのみ意味を持つ（localhost は必ず直接つながる）。
+turn:
+  enabled: false
+  # domain: turn.example.jp
+  # udp_port: 3478
+  # tls_port: 5349
+  # cert_file: /certs/fullchain.pem
+  # key_file: /certs/privkey.pem
+
+# 会議のライフサイクルを cobalt へ伝える通知（design/09_runtime_spec.md §6.2）。
+#
+# api_key は「どの鍵で署名したか」を示す識別子であって秘密ではないため、
+# ここに書いてよい。署名そのものは対になる秘密（.env の LIVEKIT_API_SECRET）で
+# 作られる。cobalt は受け取った通知の署名を必ず検証すること。
+webhook:
+  api_key: cobalt-dev
+  urls:
+    # 検証用の受け口。届く内容を目で見るためだけのもの。
+    - http://webhook-echo:8080/livekit
+    # cobalt 本体。**この値は環境依存**。
+    # コンテナが仮想機械の中で動く構成（Windows/macOS の Docker Desktop など）では、
+    # host.docker.internal が仮想機械側の入口を指してホストに届かないことがある。
+    # 届くかどうかは次で確かめる:
+    #   docker compose exec livekit wget -q -S -O /dev/null http://<宛先>:3000/login
+    # 届かない場合はホストのLANアドレスを直接書く（例 http://192.168.1.10:3000/…）。
+    - http://host.docker.internal:3000/meeting/events
+
+logging:
+  level: info
+  json: false

@@ -1,0 +1,218 @@
+//! 申請の作成（S-19-3）.
+//!
+//! Inputs are drawn from the form's definition, which is why there are only
+//! six shapes (`design/07_data_model.md` §13.2) — a screen that has to render
+//! arbitrary field types is a screen nobody can finish.
+//!
+//! There is no approver picker. The route comes from the chart at submission.
+
+use leptos::prelude::*;
+
+use crate::components::Toasts;
+use crate::pages::admin::readable;
+use crate::server_fns::requests::{get_form_fields, list_request_forms, submit_request};
+
+/// S-19-3（新規）.
+#[component]
+pub fn NewRequest(on_submitted: Callback<String>) -> impl IntoView {
+    let toasts = expect_context::<Toasts>();
+    let chosen = RwSignal::new(String::new());
+    let entered = RwSignal::new(std::collections::BTreeMap::<String, String>::new());
+    let error = RwSignal::new(None::<String>);
+    let saving = RwSignal::new(false);
+
+    let forms = Resource::new(|| (), |()| async move { list_request_forms().await });
+
+    // 最初の様式を既定で開く。選ばせるだけの一手間を省く。
+    Effect::new(move |_| {
+        if !chosen.get_untracked().is_empty() {
+            return;
+        }
+        if let Some(Ok(all)) = forms.get() {
+            if let Some((id, _, _)) = all.first() {
+                chosen.set(id.clone());
+            }
+        }
+    });
+
+    let fields = Resource::new(
+        move || chosen.get(),
+        move |form| async move {
+            if form.is_empty() {
+                return Ok(Vec::new());
+            }
+            get_form_fields(form).await
+        },
+    );
+
+    let submit = move |_| {
+        saving.set(true);
+        error.set(None);
+        let payload =
+            serde_json::to_string(&entered.get_untracked()).unwrap_or_else(|_| "{}".into());
+        leptos::task::spawn_local(async move {
+            match submit_request(chosen.get_untracked(), payload).await {
+                Ok(id) => {
+                    toasts.success("申請しました");
+                    on_submitted.run(id);
+                }
+                Err(failure) => error.set(Some(readable(&failure))),
+            }
+            saving.set(false);
+        });
+    };
+
+    view! {
+        <section class="settings-form">
+            <header class="main-header"><h2>"申請"</h2></header>
+
+            <div class="field">
+                <label class="field-label" for="r-form">"様式"</label>
+                <select
+                    id="r-form"
+                    class="input"
+                    on:change=move |event| {
+                        entered.set(std::collections::BTreeMap::new());
+                        chosen.set(event_target_value(&event));
+                    }
+                >
+                    <Suspense fallback=|| ()>
+                        {move || forms.get().and_then(Result::ok).map(|all| {
+                            let picked = chosen.get();
+                            all.into_iter().map(|(id, name, _)| {
+                                let selected = picked == id;
+                                view! { <option value=id selected=selected>{name}</option> }
+                            }).collect_view()
+                        })}
+                    </Suspense>
+                </select>
+            </div>
+
+            <Suspense fallback=|| view! { <p class="muted">"読み込み中…"</p> }>
+                {move || fields.get().map(|loaded| match loaded {
+                    Err(failure) => view! {
+                        <p class="alert alert-error">{readable(&failure)}</p>
+                    }.into_any(),
+                    Ok(all) => view! {
+                        {all.into_iter().map(|field| {
+                            let key = field.key.clone();
+                            let required = field.required;
+                            let label = field.label.clone();
+                            match field.field_type.as_str() {
+                                "date_range" => {
+                                    let from_key = key.clone();
+                                    let to_key = key.clone();
+                                    view! {
+                                        <div class="field">
+                                            <label class="field-label">
+                                                {label} {required.then_some(" *")}
+                                            </label>
+                                            <input
+                                                class="input input-narrow"
+                                                type="date"
+                                                on:input=move |event| set_range(
+                                                    entered, &from_key, true, &event_target_value(&event),
+                                                )
+                                            />
+                                            " 〜 "
+                                            <input
+                                                class="input input-narrow"
+                                                type="date"
+                                                on:input=move |event| set_range(
+                                                    entered, &to_key, false, &event_target_value(&event),
+                                                )
+                                            />
+                                        </div>
+                                    }.into_any()
+                                }
+                                "choice" => {
+                                    let pick_key = key.clone();
+                                    view! {
+                                        <div class="field">
+                                            <label class="field-label">
+                                                {label} {required.then_some(" *")}
+                                            </label>
+                                            <select
+                                                class="input"
+                                                on:change=move |event| entered.update(|held| {
+                                                    held.insert(
+                                                        pick_key.clone(),
+                                                        event_target_value(&event),
+                                                    );
+                                                })
+                                            >
+                                                <option value="">"—"</option>
+                                                {field.choices.into_iter().map(|choice| {
+                                                    let label = choice.clone();
+                                                    view! { <option value=choice>{label}</option> }
+                                                }).collect_view()}
+                                            </select>
+                                        </div>
+                                    }.into_any()
+                                }
+                                other => {
+                                    let text_key = key.clone();
+                                    let input_type = match other {
+                                        "number" => "number",
+                                        "date" => "date",
+                                        _ => "text",
+                                    };
+                                    view! {
+                                        <div class="field">
+                                            <label class="field-label">
+                                                {label} {required.then_some(" *")}
+                                            </label>
+                                            <input
+                                                class="input"
+                                                type=input_type
+                                                on:input=move |event| entered.update(|held| {
+                                                    held.insert(
+                                                        text_key.clone(),
+                                                        event_target_value(&event),
+                                                    );
+                                                })
+                                            />
+                                        </div>
+                                    }.into_any()
+                                }
+                            }
+                        }).collect_view()}
+                    }.into_any(),
+                })}
+            </Suspense>
+
+            <Show when=move || error.get().is_some()>
+                <p class="alert alert-error">{move || error.get()}</p>
+            </Show>
+            <div class="dialog-actions">
+                <button class="btn btn-primary" prop:disabled=move || saving.get() on:click=submit>
+                    {move || if saving.get() { "提出中…" } else { "提出" }}
+                </button>
+            </div>
+        </section>
+    }
+}
+
+/// Hold a range as `<from>/<to>` in one value.
+///
+/// The two halves arrive from separate inputs, so each has to fold into the
+/// pair without losing the other.
+fn set_range(
+    entered: RwSignal<std::collections::BTreeMap<String, String>>,
+    key: &str,
+    is_from: bool,
+    value: &str,
+) {
+    entered.update(|held| {
+        let current = held.get(key).cloned().unwrap_or_default();
+        let mut parts = current.splitn(2, '/');
+        let from = parts.next().unwrap_or_default().to_string();
+        let to = parts.next().unwrap_or_default().to_string();
+        let joined = if is_from {
+            format!("{value}/{to}")
+        } else {
+            format!("{from}/{value}")
+        };
+        held.insert(key.to_string(), joined);
+    });
+}

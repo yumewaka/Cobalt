@@ -1,0 +1,21 @@
+# LiveKit Egress の設定（録画。design/09_runtime_spec.md §6.5）
+#
+# Egress は SFU とは別のプロセスで、Redis を介して仕事を受け取る。
+# 「録画を担う要素は SFU とは別の配置単位になることがある」
+# （design/05_non_functional.md §8.1）の実体がこれ。
+
+redis:
+  address: redis:6379
+
+ws_url: ws://livekit:7880
+
+# ローカル検証なので TLS を張らない。実環境では外す。
+insecure: true
+
+log_level: info
+
+# 出力先はクラウドストレージを設定しない。
+# こうすると録画は要求で指定した filepath にそのまま残るので、
+# /out（ホスト側 ./out）へ書かせて cobalt が取り込む形を確かめられる。
+# §6.5 が「メディアサーバから録画ファイルを取り出す」と書いているのは
+# この経路のこと。

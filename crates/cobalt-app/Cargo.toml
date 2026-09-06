@@ -1,0 +1,116 @@
+[package]
+name = "cobalt-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cobalt-core = { workspace = true }
+cobalt-db = { workspace = true, optional = true }
+cobalt-mail = { workspace = true, optional = true }
+cobalt-storage = { workspace = true, optional = true }
+
+leptos = { workspace = true }
+leptos_meta = { workspace = true }
+leptos_router = { workspace = true }
+leptos_axum = { workspace = true, optional = true }
+server_fn = { workspace = true, optional = true }
+
+axum = { workspace = true, optional = true }
+tower-cookies = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+
+wasm-bindgen = { workspace = true, optional = true }
+# アップロードはサーバ関数ではなく fetch で送る（S-07 E-07-04）。
+wasm-bindgen-futures = { version = "0.4", optional = true }
+# ロビーの機器一覧と回線判定（S-10-2）。どれもブラウザ側でだけ要る。
+js-sys = { version = "0.3", optional = true }
+futures = { version = "0.3", optional = true }
+gloo-timers = { version = "0.3", features = ["futures"], optional = true }
+web-sys = { workspace = true, features = [
+    "Window",
+    "Storage",
+    "Location",
+    # ID をクリップボードへ複製する（10_standard_ui §3.3）。
+    "Navigator",
+    "Clipboard",
+    # ファイル選択と多部分フォームの送信。
+    "File",
+    "FileList",
+    "FormData",
+    "HtmlInputElement",
+    "Request",
+    "RequestInit",
+    "Response",
+    # Chat の実時間配信（S-06 §4.4）。
+    "EventSource",
+    # カレンダーの空き枠クリックとブロックのドラッグ（S-09 E-09-01・E-09-04）。
+    "Element",
+    "HtmlElement",
+    "DomRect",
+    "MouseEvent",
+    "DragEvent",
+    "DataTransfer",
+    # ロビーの機器確認と回線の判定（S-10-2）。映像そのものはブラウザの API で
+    # 足りる。SDK が要るのは会議室（S-10-3）に入ってからである。
+    "MediaDevices",
+    "MediaStream",
+    "MediaStreamTrack",
+    "MediaStreamConstraints",
+    "MediaDeviceInfo",
+    "MediaDeviceKind",
+    "HtmlVideoElement",
+    "HtmlMediaElement",
+    "RtcPeerConnection",
+    "RtcConfiguration",
+    "RtcIceServer",
+    "RtcIceCandidate",
+    "RtcPeerConnectionIceEvent",
+    "RtcSessionDescriptionInit",
+    "RtcSdpType",
+    "RtcDataChannel",
+    "RtcIceTransportPolicy",
+    # ホワイトボード（S-10-3・C-10-12）。描画面はブラウザの canvas。
+    "HtmlCanvasElement",
+    "CanvasRenderingContext2d",
+    "PointerEvent",
+] }
+
+chrono = { workspace = true }
+# S-14 の接続テスト（SSO の発行者・メディアサーバ）。TLS は cobalt-mail の
+# lettre と同じ native-tls に合わせ、証明書の扱いを1系統に保つ。
+reqwest = { version = "0.13", default-features = false, features = [
+    "native-tls",
+], optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[features]
+default = []
+ssr = [
+    "leptos/ssr",
+    "leptos_meta/ssr",
+    "leptos_router/ssr",
+    "dep:leptos_axum",
+    "dep:server_fn",
+    "dep:axum",
+    "dep:tower-cookies",
+    "dep:tokio",
+    "dep:cobalt-db",
+    "dep:cobalt-mail",
+    "dep:cobalt-storage",
+    "dep:reqwest",
+]
+hydrate = [
+    "leptos/hydrate",
+    "dep:wasm-bindgen",
+    "dep:wasm-bindgen-futures",
+    "dep:js-sys",
+    "dep:futures",
+    "dep:gloo-timers",
+]
+
+[lib]
+crate-type = ["cdylib", "rlib"]

@@ -1,0 +1,7 @@
+/target
+/data
+/dist
+*.log
+.env
+# rustc がコンパイル中に落ちたときの診断ダンプ。成果物ではない。
+rustc-ice-*.txt

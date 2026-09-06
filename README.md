@@ -1,93 +1,212 @@
 # cobalt
 
+組織・ユーザ管理を土台に、Chat／Webストレージ／メールクライアント／スケジュール／Web会議／Wiki を
+**単一システム**で提供するグループウェア。単一バイナリのモノリスとして、自組織のコンテナ基盤上で
+完結して動作する。
 
+仕様は [`design/`](design/) 配下にあり、**仕様が実装の唯一の根拠**である。
+まず [`design/HANDOFF.md`](design/HANDOFF.md) と [`design/README.md`](design/README.md) を読むこと。
 
-## Getting started
+## 技術構成
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+| 層 | 採用 | 根拠 |
+|---|---|---|
+| 言語 | Rust | `design/01_requirements.md` §7 |
+| UI | Leptos 0.8（SSR＋WebAssembly ハイドレーション） | 同上 |
+| DB | SurrealDB（RocksDB バックエンド）を**組込み** | 同上 |
+| HTTP | axum 0.8 | 単一バイナリ構成に合わせた選択（実装フェーズの決定） |
+| 配布 | 単一バイナリを含むコンテナイメージ | `design/05_non_functional.md` §3 |
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+外部コンポーネントに依存するのは Web会議のメディア中継（SFU）、メールサーバ、通知メール用SMTP、
+ブラウザのプッシュサービスのみ。いずれも任意で、未設定なら該当機能だけが利用不可になる。
 
-## Add your files
+## クレート構成
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+| クレート | 役割 | WASM |
+|---|---|---|
+| `cobalt-core` | ドメイン。ID採番・データモデル（07）・**権限解決（08_authz）**・入力検証・文言 | ○ |
+| `cobalt-storage` | Webストレージの実体操作。root検査とパスの安全性（09 §2） | - |
+| `cobalt-mail` | IMAP／POP3／SMTP と MIME。HTMLメールの無害化（F-09） | - |
+| `cobalt-db` | 組込みDB。リポジトリと、問い合わせを要する不変条件 | - |
+| `cobalt-app` | Leptos アプリ。アプリシェル（S-00）・各画面・サーバ関数境界 | ○ |
+| `cobalt-server` | 単一バイナリ。起動シーケンス（09 §1.1）・配線・定期処理 | - |
 
+権限の判断は **`cobalt-core::authz` の純粋関数**に集約し、DBから組み立てた
+`AuthContext` だけを入力とする。画面の出し分けは補助であり、サーバ側で必ず再判定する
+（`design/05_non_functional.md` §6.3）。
+
+## 実装状況
+
+| 機能 | 状態 |
+|---|---|
+| F-01 認証・セッション | ローカル認証・セッション永続化・ロックアウト・仮パスワードの強制変更（S-01／S-01-2）を実装。SSO(OIDC) は未着手 |
+| F-02 組織管理 | 実装（S-03）。作成時にWebストレージの領域を用意する |
+| F-03 部署管理 | 実装（S-03）。親子階層・無効化の連鎖・所属の付け替え |
+| F-04 ユーザ管理 | 実装（S-04）。登録・更新・無効化・仮パスワード再発行・所属の増減 |
+| F-05 管理権限管理 | 実装（S-03／S-04）。個別付与と部署からの継承を区別して表示 |
+| F-06 メンバー検索 | 実装（S-05）。全体検索（Ctrl+K）・S-03・S-04・S-06 から使う共通ピッカー |
+| F-07 Chat | 実装（S-06）。スペース・Markdown のメッセージ・スレッド・リアクション・既読・メンション・添付・スペース内検索。SSE で実時間に配信する |
+| F-08 Webストレージ | 実装（S-07）。ツリー・一覧・アップロード・ダウンロード（ディレクトリは zip）・ACL（配下へ適用）・テキストの直接編集 |
+| F-09 メールクライアント | 実装（S-08／S-13-3）。IMAP・POP3・SMTP。一覧と本文取得・作成／返信／転送・下書き・削除・添付のダウンロードとWebストレージへの保存・定期受信 |
+| F-10 スケジュール | 実装（S-09）。月／週／日のカレンダー・繰り返しと例外・「この回のみ／この回以降すべて／すべて」の変更範囲・公開範囲に応じた段階表示・他メンバーの重ね表示・空き時間の比較・ドラッグでの移動と長さ変更・10分前と開始時刻の通知 |
+| F-12 Wiki | 実装（S-11）。一覧と絞り込み・Markdown の閲覧とプレビュー・ストレージ／別Wiki／外部URL のリンク挿入・公開範囲（自組織全体／部署指定）と編集権の委譲・編集競合の3択 |
+| F-13 通知 | 実装（S-12／S-13-4）。通知センター（ベルのパネルと全画面）・種別フィルタ・既読・種類×経路の設定・通知しない時間帯・メール配信・保持期間の掃除。ブラウザプッシュの送出は未実装 |
+| F-15 監査ログ | 実装（S-15）。期間・操作者・種別・結果・対象での絞り込み・ページ送り・詳細表示・CSV書き出し（BOM付きUTF-8、10万件上限）。書き出したこと自体も記録する |
+| F-14 システム設定 | 実装（S-14）。ストレージ root と容量上限・認証/SSO・パスワード要件とセッション・SMTP とプッシュ・Web会議・初期セットアップ。接続テスト3種 |
+| F-16 バックアップ・復旧 | 実装（S-14-6）。手動と定期の取得（データベース＋ストレージ）・世代の一覧と保持数での刈り込み・復旧・世代の削除。復旧は保守モードで行い、現在の状態を退避してから置き換え、失敗したら戻す。復旧するとデータベースが丸ごと入れ替わるため監査ログも復旧時点のものになる（その事実は標準出力のログに残す） |
+| S-00 アプリシェル | 実装（機能切替バーの権限別表示・ヘッダー・トースト・全体検索） |
+| S-02 ホーム | 実装（カードは各機能の実装に伴い中身が入る） |
+| F-90 プロジェクト管理 | 実装（S-16）。組織・部署に紐づくプロジェクト、月額単価と期間、マネージャー／メンバーの役割、メンバーへの単価・期間の公開切り替え。**金額には管理権限も「管理者」組織の特権も及ばない** |
+| F-91 課題管理 | 実装（S-17）。課題チケットの発行・編集（役割の区別なし）・削除（発行者かマネージャー）、主担当と担当者、進捗率、期限、状態。発行・更新・期限の通知 |
+| F-92 勤怠管理 | 実装（S-18）。日ごとの勤務時間と作業明細、確定（勤務時間と明細の一致が条件）、36協定に基づく残業の集計と超過の通知。判定の基準は主たる所属の組織 |
+| F-93 ワークフロー・申請 | 実装（S-19）。申請様式の定義と管理（S-19-4）、申請の提出・承認・却下・差し戻し・取り下げ、**組織構造から導く承認経路**（提出時に焼き付け）、不在時の委任の設定（S-19-5）、滞留の催促 |
+| F-11 Web会議 | 実装（S-10-1〜S-10-3）。会議の作成と一覧・参加URL・ロビー（カメラとマイクの確認、回線が直接つながるか中継が要るかの判定）・ゲストの待機と開催者による許可／拒否・参加トークンと中継の資格情報の発行・会議室（映像と音声・画面共有・参加者と発話状態・録画中の表示）・メディアサーバからの通知による状態遷移・開催者による録画とWebストレージへの保存・保持期間の掃除・ホワイトボード（全員に見え、全員が書ける。遅れて入った人へは参加者の1人が現在の内容を送る） |
+
+未実装の細部は [design/HANDOFF.md](design/HANDOFF.md) の「暫定実装」を参照。
+
+F-11 が使うメディア基盤（LiveKit・Redis・Egress）の構成は
+[deploy/media/](deploy/media/) に置いてある（docker compose と Kubernetes）。
+
+## 起動
+
+### 環境変数
+
+| 変数 | 必須 | 既定 | 内容 |
+|---|---|---|---|
+| `COBALT_ENCRYPTION_KEY` | **必須** | - | 保存時の暗号化鍵。未設定なら起動を中止する（`05_non_functional.md` §6.1） |
+| `COBALT_DATA_DIR` | - | `data/cobalt-db` | 組込みDBの位置 |
+| `COBALT_BIND` | - | `0.0.0.0:3000` | 待ち受けアドレス |
+| `COBALT_STORAGE_ROOT` | - | 未設定 | Webストレージのrootの初期値。**通常は S-14-1 の画面から設定する**。システム設定に値がある場合は無視する |
+| `COBALT_ADMIN_EMAIL` | - | `admin@example.invalid` | 初回起動時に作る管理ユーザ |
+| `COBALT_ADMIN_PASSWORD` | - | 自動生成 | 未指定なら仮パスワードを生成し、起動ログに1度だけ出力する |
+| `COBALT_ADMIN_FAMILY_NAME` / `COBALT_ADMIN_GIVEN_NAME` | - | `システム` / `管理者` | 同上 |
+
+設定はこれだけで、残りはシステム設定画面（S-14）とDBに集約する（`05_non_functional.md` §8）。
+
+### 開発
+
+```sh
+cargo leptos watch          # http://127.0.0.1:3000
+cargo leptos build          # 1回だけ組み立てる（WASMとサーバの両方が揃う）
 ```
-cd existing_repo
-git remote add origin https://git.yumewaka.pgw.jp/rust/cobalt.git
-git branch -M main
-git push -uf origin main
+
+**`cargo build -p cobalt-server` を `cargo leptos build` と混ぜて実行しないこと。**
+cargo-leptos は `LEPTOS_*` 環境変数を設定してビルドするため、素の `cargo build` とは
+指紋が異なり、**交互に走らせると毎回ほぼ全体が再ビルドされる**。実測で、1行の変更が
+`cargo leptos build` のみなら6分、両方を走らせると107分だった。
+`cargo leptos build` はサーバのバイナリ（`target/debug/cobalt-server.exe`）も作るので、
+2段目は要らない。
+
+### 本番
+
+```sh
+cargo leptos build --release
+COBALT_ENCRYPTION_KEY=... ./target/release/cobalt-server
 ```
 
-## Integrate with your tools
+### コンテナ
 
-- [ ] [Set up project integrations](https://git.yumewaka.pgw.jp/rust/cobalt/-/settings/integrations)
+```sh
+docker build -t cobalt .
+docker run --rm -p 3000:3000 \
+  -e COBALT_ENCRYPTION_KEY=... \
+  -v cobalt-data:/data -v cobalt-storage:/storage \
+  cobalt
+```
 
-## Collaborate with your team
+初回起動では「管理者」組織と管理ユーザ1名が作られ、仮パスワードでのログイン後に
+パスワード変更（S-01-2）を経て、システム設定でWebストレージrootを指定すると
+初期セットアップが完了する（`design/09_runtime_spec.md` §1.2）。
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+## 検査
 
-## Test and Deploy
+```sh
+cargo test --workspace --exclude cobalt-app
+cargo test -p cobalt-app
+cargo clippy --workspace --all-targets
+cargo fmt --all -- --check
+```
 
-Use the built-in continuous integration in GitLab.
+**`cargo clippy` はサーバ側しか見ない。** `cobalt-app` は SSR と WASM の
+2通りに組まれ、`--features ssr` の検査では WASM 側の警告が出ない——「SSR でしか
+使わない型を共通の場所で取り込む」ような書き方は、片側でだけ警告になる。
+**`cargo leptos build` の出力も読み、警告0であることを確かめる**
+（2026-09-05：7件を長く見落としていた）。
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+**これらが全部通っても「動く」ことにはならない。** 2026-08-23・08-27・08-29 の実機確認では、
+試験が1件も捕まえていない欠陥が十数種類出た。壊れていたのはサーバ側ではなく
+**ブラウザとサーバの境目**——描画の組み立て、配布物のキャッシュ、ルータのリンク横取り、
+接続の後始末、書き込みの黙殺——で、いずれも `cargo test` の射程外にある。詳細は
+[design/HANDOFF.md](design/HANDOFF.md) の確定事項ログ（2026-08-23／08-27／08-29）。
 
-***
+機能を足したら、**ブラウザで押して確かめること**。特に次を作った直後に見る。
 
-# Editing this README
+- 新しい `<a href>` がサーバの経路（`/chat/attachment/…` `/files/…` `/api/sso/start` など）を
+  指すなら、`download` か `rel="external"` が要る。無いとルータが横取りし、
+  **要求を出さないまま**「未検出」を描く
+- **囲いは「子ひとつ・読み取り1回」、読み取りは属性ではなく子に置く。**
+  外すと囲いが解決しないことがあり、**応答が返らないまま接続を握る**
+- **資源を包むのは `Memo` ではなく `Signal::derive`。** `Memo` は自分の中で
+  計算するので、囲いの中から読んでも読み取りは外で起きる
+- **`<Suspense>` は読み取りの周りだけに置く。** 囲いの外で資源を読むと
+  ブラウザが値を見ず、囲いの中に入れた部品は資源が揃うたび作り直される。
+  資源を持つ部品は囲いの外、読み取りは囲いの中。**両方を同時に満たすこと**
+  ——片方だけ直すともう片方が壊れる（実際に2度やった）。確かめ方は下の
+  「渡す前に」を参照
+- **資源を持つ部品を、資源を読む閉包の中で組み立てない。** 部品は一度だけ
+  組み立て、`Signal::derive` を渡して中身だけを動かす。資源の値は「作られた順の通し
+  番号」で HTML に載るので、サーバだけが作り直すと番号がずれ、**画面ごと
+  動かなくなる**（以降どのボタンも効かない）。`RwSignal<bool>` で開け閉め
+  するだけの閉包は構わない
+- 水和の失敗が指す**行番号は原因の場所ではない**。`curl` で頁を取り、
+  `__RESOLVED_RESOURCES[n]` に同じ値が複数入っていないかを見る
+- 新しい書き込みは **`.check()` を通す**。SurrealDB は `.await?` だけでは
+  文の失敗を報せず、「保存しました」と言いながら何も増えない
+- ただし**利用者の用件に従属する書き込み**（閲覧記録など）は、失敗しても
+  用件を止めない形にする。厳格にした結果ホーム画面を落としたことがある
+- 新しい**秘密の入力欄**には `autocomplete="new-password"` を、その隣の
+  利用者名欄には `autocomplete="off"` を付ける。無いとブラウザがそこを
+  ログイン欄と見なして保存済みのパスワードを流し込み、**空欄は「変えない」
+  の意味なので、入れられた値がそのまま保存される**（2026-09-03：メール
+  アカウントのパスワードが cobalt のログインパスワードに置き換わった）
+- 新しい `class` を書いたら、**`main.scss` に指定があるか確かめる。** 名前が
+  どの規則にも当たらないことは `cargo test` でも `cargo clippy` でも誤りに
+  ならず、ただ崩れて描かれる（2026-09-04：12個の名前に指定が無く、Web会議・
+  プロジェクト・課題・勤怠・申請の版面が全部崩れていた）。数え方——画面側の
+  `class="…"` と `class:…` を集め、`main.scss` に `.名前` があるかを引く
+- 新しい経路を足したら、渡す前に**自分で叩く**
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+**渡す前に、サーバを立てて全経路を叩くこと。** ブラウザは要らない。
+`cargo test` も `cargo clippy` も、ここに挙げる3つを1つも捕まえない。
 
-## Suggestions for a good README
+```sh
+RUST_LOG=warn ./target/debug/cobalt-server.exe &   # 使い捨てのDBで
+for p in storage chat wiki mail schedule requests ... ; do
+  for i in $(seq 1 10); do timeout 12 curl -s -b "$CK" -o /dev/null ".../$p"; done
+done
+```
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+見るのは3つ。**返らない要求が0**、記録の `outside a <Suspense` が**0**、
+`__RESOLVED_RESOURCES` に**同じ値の重複が無い**こと。2026-08-29 の実機確認では、
+試験451件・clippy 0 を通ったうえで `/storage` が10回中6回応答を返さなかった。
 
-## Name
-Choose a self-explaining name for your project.
+### ビルドが遅いとき
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+まず `target` の大きさとディスクの空きを見ること。この構成は依存が多く、機能別・
+ターゲット別の成果物が積み上がって `target` が**100GBを超える**ことがある。NTFS は
+使用率が90%を超えると急に遅くなり、コンパイルではなく I/O が律速になる。
+症状の見分け方は、`du -sh target/debug` のような**走査だけの操作**が数分かかるかどうか。
+かかるなら `cargo clean` で作り直したほうが速い（実測：`target` 177GB・ディスク95%の
+状態でフルビルド2時間超 → clean 後は24分）。
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+`cobalt-app` を分けて実行するのは、ワークスペース一括だと `ssr` 機能が有効になった状態で
+cdylib のテスト対象を組み立てようとし、RocksDB を rlib として要求して失敗するため。
+単体で走らせれば既定機能（サーバもWASMも無し）で構築され、UIロジックのテストが通る。
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+DB層の統合テスト（`crates/cobalt-db/tests/foundation.rs`）は、一時ディレクトリに実際の
+SurrealDB を開いて初期構築・ログイン・ロックアウト・セッション・権限解決を通しで検証する。
+`crates/cobalt-db/tests/storage.rs` は同じ要領で実際のディレクトリも用意し、Webストレージの
+可視範囲・自動権限・改称と削除の波及・「配下へ適用」・越境拒否・編集競合を検証する。
+`crates/cobalt-db/tests/chat.rs` は Chat を同じ形で検証する。所属変更にメンバーが追従すること、
+参照権限でも発言できて設定は触れないこと、編集・取り消しが本人に限られること、
+メンションが同じ相手へ二重に届かないことが主な対象。

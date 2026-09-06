@@ -1,0 +1,73 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: egress-config
+data:
+  config.yaml: |
+    redis:
+      address: redis:6379
+    ws_url: ws://livekit:7880
+    log_level: info
+---
+# 録画の置き場。cobalt 本体も読む必要があるため、複数の Pod から
+# 読める種別（ReadWriteMany）が要る。対応するストレージクラスが
+# 無い環境では、Egress と cobalt を同じノードに寄せるか、
+# Egress の出力をオブジェクトストレージへ向ける。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: egress-out
+spec:
+  accessModes: ["ReadWriteMany"]
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: egress
+  labels: { app: egress }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: egress }
+  template:
+    metadata:
+      labels: { app: egress }
+    spec:
+      containers:
+        - name: egress
+          image: livekit/egress:v1.9
+          env:
+            - name: EGRESS_CONFIG_FILE
+              value: /etc/egress/config.yaml
+            - name: LIVEKIT_API_KEY
+              valueFrom:
+                secretKeyRef: { name: livekit-keys, key: api_key }
+            - name: LIVEKIT_API_SECRET
+              valueFrom:
+                secretKeyRef: { name: livekit-keys, key: api_secret }
+          securityContext:
+            capabilities:
+              # 内部でブラウザを動かして画面を合成するため要る。
+              # 無いと合成録画の要求が失敗する。
+              add: ["SYS_ADMIN"]
+          volumeMounts:
+            - { name: config, mountPath: /etc/egress }
+            - { name: out, mountPath: /out }
+            # ブラウザは既定の共有メモリでは足りない。
+            - { name: dshm, mountPath: /dev/shm }
+          resources:
+            # 合成は CPU を使う。同時に録画する会議の数だけ要る。
+            requests: { cpu: "2", memory: "2Gi" }
+            limits: { memory: "4Gi" }
+      volumes:
+        - name: config
+          configMap: { name: egress-config }
+        - name: out
+          persistentVolumeClaim: { claimName: egress-out }
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi

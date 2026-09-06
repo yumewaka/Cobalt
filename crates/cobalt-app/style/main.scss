@@ -1,0 +1,2330 @@
+// cobalt — スタイルの単一の情報源
+//
+// `design/06_design_tokens.md` の値をカスタムプロパティとして定義し、以降は
+// 必ずトークン経由で参照する（同 §8・`design/10_standard_ui.md` §7）。生の色値
+// をコンポーネント側に書かない。
+
+// ---------------------------------------------------------------- トークン
+
+:root {
+  // 1.1 基本（ライトテーマ）
+  --color-primary: #1f4fd8;
+  --color-primary-hover: #1a43b8;
+  --color-primary-weak: #e8eefc;
+  --color-on-primary: #ffffff;
+  --color-bg: #ffffff;
+  --color-bg-subtle: #f6f7f9;
+  --color-bg-nav: #16233d;
+  --color-on-nav: #9fb0cc;
+  --color-on-nav-active: #ffffff;
+  --color-text: #1b1f27;
+  --color-text-muted: #5c6473;
+  --color-text-disabled: #9aa1ae;
+  --color-border: #e3e6eb;
+  --color-border-strong: #c4c9d2;
+  --color-focus: #1f4fd8;
+  --color-danger: #c6262e;
+  --color-danger-weak: #fdecec;
+  --color-warning: #b26a00;
+  --color-warning-weak: #fdf3e3;
+  --color-success: #17803d;
+  --color-success-weak: #e7f5ec;
+  --color-info: #1f6fb2;
+  --color-overlay: rgba(16, 22, 34, 0.45);
+
+  // 1.3 機能の識別色（点・線・アイコンにのみ用いる）
+  --color-feature-chat: #2f80ed;
+  --color-feature-storage: #7a5af8;
+  --color-feature-mail: #0e9f9f;
+  --color-feature-schedule: #e2725b;
+  --color-feature-meeting: #c2478e;
+  --color-feature-wiki: #4b8c3b;
+  --color-feature-admin: #5c6473;
+
+  // 2. タイポグラフィ
+  --font-family: system-ui, -apple-system, "Segoe UI", "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  --font-family-mono: ui-monospace, "Cascadia Mono", "Consolas", "BIZ UDGothic", monospace;
+  --font-title-size: 20px;
+  --font-heading-size: 16px;
+  --font-body-size: 14px;
+  --font-caption-size: 12px;
+  --font-mono-size: 13px;
+  --line-body: 1.7;
+
+  // 3. スペーシング
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-2xl: 48px;
+
+  // 4. レイアウト
+  --layout-nav-width: 56px;
+  --layout-pane2-width: 280px;
+  --layout-header-height: 48px;
+  // 読みもの（Wiki・Markdown）の幅。1行が長すぎると目が戻れなくなる。
+  --layout-read-max: 960px;
+  // 記入欄や一覧の幅。読みものと同じ上限にしていたため、広い画面で
+  // 右側が大きく空いていた（実機確認 2026-09-03）。
+  --layout-content-max: 1440px;
+  --layout-min-width: 1024px;
+  --layout-row-height: 36px;
+  --layout-touch-target: 32px;
+
+  // 5. 角丸・影・線
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-full: 9999px;
+  --border-width: 1px;
+  --elevation-1: 0 1px 3px rgba(16, 22, 34, 0.12);
+  --elevation-2: 0 8px 24px rgba(16, 22, 34, 0.18);
+
+  // 6. モーション
+  --motion-fast: 120ms;
+  --motion-normal: 200ms;
+  --motion-slow: 320ms;
+  --motion-easing: cubic-bezier(0.2, 0, 0.2, 1);
+}
+
+// 1.2 ダークテーマ（差し替え値）。個人設定（S-13）の選択を `data-theme` に
+// 反映し、未選択（`system`）のときは OS の設定に従う。
+@mixin dark-tokens {
+  --color-primary: #5b87f5;
+  --color-primary-hover: #7ba0f8;
+  --color-primary-weak: #1b2740;
+  --color-on-primary: #0c1220;
+  --color-bg: #12161f;
+  --color-bg-subtle: #1a1f2b;
+  --color-bg-nav: #0c1018;
+  --color-on-nav: #7e8ca6;
+  --color-on-nav-active: #ffffff;
+  --color-text: #e7eaf0;
+  --color-text-muted: #9aa3b2;
+  --color-text-disabled: #666e7d;
+  --color-border: #2a303c;
+  --color-border-strong: #3b4353;
+  --color-danger: #f0736f;
+  --color-danger-weak: #33191a;
+  --color-warning: #e0a233;
+  --color-warning-weak: #302518;
+  --color-success: #4fbe7b;
+  --color-success-weak: #16291d;
+  --color-info: #63a8dc;
+  --color-overlay: rgba(0, 0, 0, 0.6);
+}
+
+:root[data-theme="dark"] {
+  @include dark-tokens;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    @include dark-tokens;
+  }
+}
+
+// ---------------------------------------------------------------- 土台
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-family);
+  font-size: var(--font-body-size);
+  line-height: var(--line-body);
+}
+
+// フォーカスは常に見えるようにする（`design/10_standard_ui.md` §6）。
+:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-focus);
+  border-radius: var(--radius-sm);
+}
+
+// 「動きを減らす」設定では装飾的な動きを止める（`06_design_tokens.md` §6）。
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.mono {
+  font-family: var(--font-family-mono);
+  font-size: var(--font-mono-size);
+}
+
+.caption {
+  font-size: var(--font-caption-size);
+  color: var(--color-text-muted);
+}
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+// ---------------------------------------------------------------- ボタン
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  min-height: var(--layout-touch-target);
+  padding: 0 var(--space-md);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--motion-easing);
+
+  &:disabled {
+    color: var(--color-text-disabled);
+    cursor: not-allowed;
+  }
+}
+
+.btn-primary {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+
+  &:hover:not(:disabled) {
+    background: var(--color-primary-hover);
+  }
+
+  &:disabled {
+    background: var(--color-border-strong);
+    color: var(--color-bg);
+  }
+}
+
+.btn-secondary {
+  border-color: var(--color-border-strong);
+
+  &:hover:not(:disabled) {
+    background: var(--color-bg-subtle);
+  }
+}
+
+.btn-danger {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+
+  &:hover:not(:disabled) {
+    background: var(--color-danger-weak);
+  }
+}
+
+.btn-text {
+  padding: 0 var(--space-sm);
+  color: var(--color-primary);
+}
+
+.btn-icon {
+  width: var(--layout-touch-target);
+  min-height: var(--layout-touch-target);
+  padding: 0;
+  border-radius: var(--radius-sm);
+}
+
+.btn-block {
+  width: 100%;
+}
+
+// ---------------------------------------------------------------- 入力
+
+// ひとつの項目。**ラベルは1行を占め、その下の控えは横に流れる。**
+// 縦積みにしていたため「開始日／期限／終了日」のような組が縦に並び、
+// それぞれが狭い箱のまま左端に寄って、画面がひどく窮屈に見えていた
+//（実機確認 2026-09-03）。
+.field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+  margin-bottom: var(--space-md);
+}
+
+.field-label {
+  // ラベルは常に単独の行に置く。
+  flex-basis: 100%;
+  font-size: var(--font-caption-size);
+  color: var(--color-text-muted);
+}
+
+// 必須項目には印を付ける（`design/10_standard_ui.md` §1.2）。
+.field-required::after {
+  content: "＊";
+  color: var(--color-danger);
+  margin-left: var(--space-xs);
+}
+
+.input {
+  width: 100%;
+  min-height: var(--layout-touch-target);
+  padding: 0 var(--space-sm);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+
+  &::placeholder {
+    color: var(--color-text-disabled);
+  }
+}
+
+.input-invalid {
+  border-color: var(--color-danger);
+}
+
+// 検証エラーは該当欄の直下に赤字で出す（`screen_common.md` §3）。
+.field-error {
+  color: var(--color-danger);
+  font-size: var(--font-caption-size);
+}
+
+.input-with-affix {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+
+  .input {
+    flex: 1;
+  }
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  cursor: pointer;
+}
+
+// ---------------------------------------------------------------- 状態表示
+
+.state-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-md);
+  padding: var(--space-2xl) var(--space-md);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-subtle);
+  color: var(--color-text);
+}
+
+.alert-error {
+  background: var(--color-danger-weak);
+}
+
+.alert-warning {
+  background: var(--color-warning-weak);
+}
+
+.alert-success {
+  background: var(--color-success-weak);
+}
+
+// 画面全体に関わる継続的な状態はヘッダー直下の帯で示す
+// （`design/10_standard_ui.md` §1.5）。
+.banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--color-warning-weak);
+  color: var(--color-text);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.skeleton {
+  height: var(--layout-row-height);
+  margin-bottom: var(--space-sm);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-subtle);
+  animation: skeleton-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+// ---------------------------------------------------------------- アプリシェル
+
+.shell {
+  display: flex;
+  min-height: 100vh;
+  min-width: var(--layout-min-width);
+}
+
+// ペイン1：機能切替バー
+.nav-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  width: var(--layout-nav-width);
+  padding: var(--space-sm) 0;
+  background: var(--color-bg-nav);
+  color: var(--color-on-nav);
+  flex-shrink: 0;
+}
+
+.nav-spacer {
+  flex: 1;
+}
+
+.nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  color: var(--color-on-nav);
+  font-size: 24px;
+  line-height: 1;
+  text-decoration: none;
+  transition: background var(--motion-fast) var(--motion-easing);
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
+}
+
+.nav-item-active {
+  color: var(--color-on-nav-active);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+// バッジは99を超えたら「99+」（`design/10_standard_ui.md` §1.5）。
+.badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  padding: 0 var(--space-xs);
+  border-radius: var(--radius-full);
+  background: var(--color-danger);
+  color: #ffffff;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.shell-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  height: var(--layout-header-height);
+  padding: 0 var(--space-md);
+  border-bottom: var(--border-width) solid var(--color-border);
+  background: var(--color-bg);
+  flex-shrink: 0;
+}
+
+.breadcrumb {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.account-menu {
+  position: relative;
+}
+
+.account-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--layout-touch-target);
+  padding: 0 var(--space-sm);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--color-bg-subtle);
+  }
+}
+
+.dropdown {
+  position: absolute;
+  top: calc(100% + var(--space-xs));
+  right: 0;
+  z-index: 20;
+  min-width: 220px;
+  padding: var(--space-sm);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  box-shadow: var(--elevation-1);
+}
+
+.dropdown-item {
+  display: block;
+  width: 100%;
+  padding: var(--space-sm);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--color-bg-subtle);
+  }
+}
+
+.dropdown-divider {
+  height: var(--border-width);
+  margin: var(--space-sm) 0;
+  background: var(--color-border);
+}
+
+.panes {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+// ペイン2：機能内のリスト・ツリー
+.pane-list {
+  display: flex;
+  flex-direction: column;
+  width: var(--layout-pane2-width);
+  border-right: var(--border-width) solid var(--color-border);
+  background: var(--color-bg-subtle);
+  flex-shrink: 0;
+}
+
+// 一覧と詳細を横に並べる器。`.panes` の直下に置き、内側は `.pane-list` と
+// `.pane-main`。**指定が無いとただの箱で**、幅なりに縮んだ一覧の下へ詳細が
+// 回り込む（実機確認 2026-09-04：課題・勤怠・プロジェクト・申請の全部）。
+.split-pane {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+// ペイン3：メイン領域
+.pane-main {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-xl);
+  overflow: auto;
+}
+
+.pane-title {
+  margin: 0 0 var(--space-lg);
+  font-size: var(--font-title-size);
+  font-weight: 600;
+}
+
+.section-heading {
+  margin: 0 0 var(--space-md);
+  font-size: var(--font-heading-size);
+  font-weight: 600;
+}
+
+// ---------------------------------------------------------------- 一覧
+
+.list-filter {
+  padding: var(--space-sm);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.list {
+  flex: 1;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--layout-row-height);
+  padding: 0 var(--space-md);
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--color-primary-weak);
+  }
+}
+
+.list-row-selected {
+  background: var(--color-primary-weak);
+}
+
+// 未読は色だけで示さず、太字＋● を併用する（`06_design_tokens.md` §7）。
+.list-row-unread {
+  font-weight: 600;
+
+  &::before {
+    content: "●";
+    color: var(--color-primary);
+    font-size: 10px;
+  }
+}
+
+.list-footer {
+  padding: var(--space-sm);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+// ---------------------------------------------------------------- カード
+
+.card {
+  padding: var(--space-md);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-subtle);
+}
+
+.card-grid {
+  display: grid;
+  gap: var(--space-md);
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+}
+
+// ---------------------------------------------------------------- ログイン
+
+// S-01 はアプリシェルの外側にあり、機能切替バーもヘッダーも持たない。
+.login-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: var(--space-md);
+  background: var(--color-bg-subtle);
+}
+
+.login-card {
+  width: 100%;
+  max-width: 400px;
+  padding: var(--space-xl);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  box-shadow: var(--elevation-1);
+}
+
+.login-brand {
+  margin: 0 0 var(--space-xl);
+  color: var(--color-primary);
+  font-size: 28px;
+  font-weight: 600;
+  text-align: center;
+  letter-spacing: 0.04em;
+}
+
+.login-separator {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: var(--space-lg) 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-caption-size);
+
+  &::before,
+  &::after {
+    content: "";
+    flex: 1;
+    height: var(--border-width);
+    background: var(--color-border);
+  }
+}
+
+.login-requirements {
+  margin: 0 0 var(--space-md);
+  padding-left: var(--space-md);
+  color: var(--color-text-muted);
+  font-size: var(--font-caption-size);
+}
+
+// ---------------------------------------------------------------- トースト
+
+.toast-stack {
+  position: fixed;
+  right: var(--space-md);
+  bottom: var(--space-md);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 260px;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  border: var(--border-width) solid var(--color-border);
+  box-shadow: var(--elevation-2);
+}
+
+.toast-error {
+  border-color: var(--color-danger);
+  background: var(--color-danger-weak);
+}
+
+.toast-success {
+  border-color: var(--color-success);
+  background: var(--color-success-weak);
+}
+
+// ---------------------------------------------------------------- モーダル
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-md);
+  background: var(--color-overlay);
+}
+
+.modal {
+  width: 100%;
+  max-width: 480px;
+  padding: var(--space-lg);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  box-shadow: var(--elevation-2);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+  margin-top: var(--space-lg);
+}
+
+// ---------------------------------------------------------------- ピッカー
+
+// S-05。結果の件数で高さが跳ねないよう、結果領域だけがスクロールする。
+.picker {
+  max-width: 560px;
+}
+
+.picker-results {
+  max-height: 320px;
+  min-height: 120px;
+  overflow-y: auto;
+  border-top: var(--border-width) solid var(--color-border);
+  border-bottom: var(--border-width) solid var(--color-border);
+  padding: var(--space-sm) 0;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 0 var(--space-sm);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-full);
+  background: var(--color-bg-subtle);
+  font-size: var(--font-caption-size);
+}
+
+// ---------------------------------------------------------------- テーブル
+
+// ストレージの一覧と監査ログ（`design/10_standard_ui.md` §1.3）。
+.table {
+  width: 100%;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: var(--space-xs) var(--space-sm);
+    border-bottom: var(--border-width) solid var(--color-border);
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  th {
+    font-size: var(--font-caption-size);
+    font-weight: 600;
+    color: var(--color-text-muted);
+  }
+
+  tbody tr:hover {
+    background: var(--color-bg-subtle);
+  }
+}
+
+// 行操作は常時出しておく。ホバーだけに隠すとキーボードから到達できない
+// （`design/05_non_functional.md` §4）。
+.row-actions {
+  display: flex;
+  gap: var(--space-xs);
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+}
+
+.breadcrumb-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-md);
+  color: var(--color-text-muted);
+}
+
+// ---------------------------------------------------------------- エディタ
+
+.editor {
+  width: 100%;
+  min-height: 420px;
+  max-height: 60vh;
+  overflow: auto;
+  padding: var(--space-md);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-mono-size);
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.editor.preview {
+  font-family: var(--font-family);
+  font-size: var(--font-body-size);
+  line-height: var(--line-body);
+}
+
+// 描画された Markdown。本文の行長は読みやすい幅で止める（06 §2）。
+// Chat のメッセージ・メールの本文・課題の説明も同じ体裁でよい——
+// どれも同じ書き方から起こしたものである。
+.markdown,
+.markdown-body,
+.message-body {
+  max-width: var(--layout-read-max);
+
+  h1,
+  h2,
+  h3 {
+    margin: var(--space-lg) 0 var(--space-sm);
+  }
+
+  p,
+  ul,
+  ol,
+  blockquote,
+  table {
+    margin: 0 0 var(--space-md);
+  }
+
+  code {
+    padding: 0 var(--space-xs);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-subtle);
+    font-family: var(--font-family-mono);
+    font-size: var(--font-mono-size);
+  }
+
+  pre {
+    padding: var(--space-md);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-subtle);
+    overflow-x: auto;
+
+    code {
+      padding: 0;
+      background: none;
+    }
+  }
+
+  blockquote {
+    padding-left: var(--space-md);
+    border-left: 3px solid var(--color-border-strong);
+    color: var(--color-text-muted);
+  }
+
+  table {
+    border-collapse: collapse;
+
+    th,
+    td {
+      padding: var(--space-xs) var(--space-sm);
+      border: var(--border-width) solid var(--color-border);
+    }
+  }
+}
+
+// ------------------------------------------------------- 一覧とダイアログの共通
+
+// 記号や余白を持たない縦並び。ストレージ・Chat の双方で使う。
+.plain-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// ダイアログとフォームの決定ボタン列。主要アクションを右端に置く。
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+  margin-top: var(--space-lg);
+}
+
+// ペイン2の上下に固定される絞り込みと追加ボタン。
+.pane-header,
+.pane-footer {
+  padding: var(--space-sm);
+  flex-shrink: 0;
+}
+
+.pane-header {
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.pane-footer {
+  border-top: var(--border-width) solid var(--color-border);
+  margin-top: auto;
+}
+
+// --------------------------------------------------------------- Chat（S-06）
+
+// ペイン3を会話と右ペイン（スレッド／検索）に分ける。
+.chat-panes {
+  display: flex;
+  gap: var(--space-lg);
+  height: 100%;
+  min-height: 0;
+}
+
+// 主ペインの見出し帯。チャット・メール・スケジュールが共有する。
+.main-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding-bottom: var(--space-sm);
+  border-bottom: var(--border-width) solid var(--color-border);
+
+  h2 {
+    margin: 0;
+    font-size: var(--font-title-size);
+    font-weight: 600;
+  }
+
+  // 検索・設定などは右端へ寄せる。直下のボタンだけを対象にする——
+  // 子要素の中のボタン（表示切替のような組）まで動かしてしまうため。
+  > .btn:last-child {
+    margin-left: auto;
+  }
+}
+
+// 会話ぜんたい。見出し・本文・入力欄を縦に積む。ここが無いと3つが
+// `.chat-panes` の横並びに直接並んでしまう（Teams や Google Chat と同じく、
+// 入力欄は本文の真下にある）。
+.chat-thread {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+// 会話は古い順に積み、入力欄を下に残したまま中だけがスクロールする。
+.chat-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-md) 0;
+}
+
+.chat-side {
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  flex-shrink: 0;
+  border-left: var(--border-width) solid var(--color-border);
+  padding-left: var(--space-lg);
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.space-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 0 var(--space-sm);
+  min-height: var(--layout-row-height);
+
+  &.selected {
+    background: var(--color-primary-weak);
+  }
+
+  // 未読数は名称の直後ではなく行の右端に置く。
+  .badge {
+    margin-left: auto;
+  }
+}
+
+.message {
+  padding: var(--space-sm) var(--space-md);
+  border-left: 3px solid transparent;
+
+  // 自分宛のメンションは太字＋左端の縦線（screen_chat.md §7）。
+  &.mentioned {
+    border-left-color: var(--color-feature-chat);
+    font-weight: 600;
+  }
+
+  &.revoked {
+    color: var(--color-text-muted);
+  }
+}
+
+.message-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+}
+
+.message-author {
+  font-weight: 600;
+}
+
+.message-actions {
+  display: flex;
+  gap: var(--space-xs);
+  // ホバーで出す（C-06-08）。触れる端末では常に見えるようにする。
+  visibility: hidden;
+
+  .message:hover &,
+  .message:focus-within & {
+    visibility: visible;
+  }
+
+  @media (hover: none) {
+    visibility: visible;
+  }
+}
+
+.reaction-row,
+.reaction-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
+// 自分が付けたリアクションは押されている状態に見せる。
+.chip.mine {
+  border-color: var(--color-primary);
+  background: var(--color-primary-weak);
+}
+
+.attachment-list {
+  margin: var(--space-xs) 0 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+  }
+}
+
+.read-tally {
+  display: block;
+  text-align: right;
+}
+
+.composer {
+  flex-shrink: 0;
+  border-top: var(--border-width) solid var(--color-border);
+  padding-top: var(--space-sm);
+}
+
+.composer-input {
+  width: 100%;
+  resize: vertical;
+  font-family: var(--font-family);
+}
+
+// プレビューは入力欄と同じ高さから始め、内容に応じて伸びる。
+.composer-preview {
+  min-height: 4.5rem;
+  padding: var(--space-sm);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-subtle);
+}
+
+.composer-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+
+  // 送信は主要アクションとして右端。
+  .btn-primary {
+    margin-left: auto;
+  }
+
+  // 編集／プレビューの選択中を示す。
+  .btn.selected {
+    color: var(--color-primary);
+    font-weight: 600;
+  }
+}
+
+.member-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--layout-row-height);
+
+  select {
+    margin-left: auto;
+    width: auto;
+  }
+}
+
+// `@` の候補メニュー（E-06-05）。入力欄の上に重ねず、直上に挟む。
+.mention-menu {
+  margin: 0 0 var(--space-xs);
+  padding: var(--space-xs);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  list-style: none;
+  max-height: 12rem;
+  overflow-y: auto;
+
+  li .btn {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    width: 100%;
+    text-align: left;
+  }
+
+  .caption {
+    margin-left: auto;
+  }
+}
+
+// 送信中・送信失敗の仮表示（§3）。
+.message.pending {
+  opacity: 0.6;
+  border-left-color: var(--color-border-strong);
+}
+
+// ------------------------------------------------------------ メール（S-08）
+
+.mailbox-row,
+// ペイン2の上端に置く操作。いちばんよく押すものを一覧より上に出す。
+.pane-actions {
+  display: flex;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+  border-bottom: var(--border-width) solid var(--color-border);
+  flex-shrink: 0;
+
+  .btn {
+    flex: 1;
+  }
+}
+
+.mail-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 0 var(--space-sm);
+
+  &.selected {
+    background: var(--color-primary-weak);
+  }
+
+  .badge {
+    margin-left: auto;
+  }
+}
+
+.mailbox-row {
+  min-height: var(--layout-row-height);
+}
+
+// 一覧は2行組。未読は太字＋左端の印（C-08-03）。
+.mail-row {
+  align-items: flex-start;
+  border-left: 3px solid transparent;
+  border-bottom: var(--border-width) solid var(--color-border);
+  padding: var(--space-xs) var(--space-sm);
+
+  &.unread {
+    border-left-color: var(--color-feature-mail);
+    font-weight: 600;
+  }
+
+  .btn {
+    display: block;
+    width: 100%;
+    text-align: left;
+  }
+}
+
+.mail-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.mail-from {
+  margin-right: var(--space-sm);
+}
+
+.mail-body {
+  h2 {
+    margin: 0 0 var(--space-md);
+    font-size: var(--font-title-size);
+  }
+}
+
+// 差出人・宛先・日時。ラベルと値を2列に並べる。
+.mail-header {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-xs) var(--space-md);
+  margin: 0 0 var(--space-md);
+  padding-bottom: var(--space-md);
+  border-bottom: var(--border-width) solid var(--color-border);
+
+  dt {
+    color: var(--color-text-muted);
+    font-size: var(--font-caption-size);
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+// テキストメールは元の改行のまま出す。
+.mail-text {
+  margin: 0;
+  font-family: var(--font-family);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.compose {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+// 接続設定は横並びで詰める（S-13-3）。
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+
+  .input {
+    flex: 1;
+    min-width: 8rem;
+  }
+}
+
+// 数や日付のように、幅を取っても読みやすくならない控え。
+// **6rem では `2026-09-03` が読めなかった**（実機確認 2026-09-03）。
+.input-narrow {
+  min-width: 8rem;
+  max-width: 10rem;
+  flex: 0 0 auto;
+}
+
+.field-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-sm);
+}
+
+.account-editor {
+  margin-top: var(--space-lg);
+  padding: var(--space-md);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+
+  h4 {
+    margin: var(--space-md) 0 var(--space-sm);
+    font-size: var(--font-heading-size);
+  }
+}
+
+.settings-section {
+  max-width: var(--layout-content-max);
+}
+
+// 接続に失敗しているアカウントの印（S-13-3）。
+.badge-error {
+  background: var(--color-danger-weak);
+  color: var(--color-danger);
+}
+
+// ------------------------------------------------------ スケジュール（S-09）
+
+.view-tabs {
+  display: flex;
+  gap: var(--space-xs);
+  margin-left: auto;
+
+  .btn.selected {
+    color: var(--color-primary);
+    font-weight: 600;
+  }
+}
+
+// 日を列に、時刻を縦位置に。ブロックは割合で置く。
+.calendar {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: var(--border-width);
+  background: var(--color-border);
+  border: var(--border-width) solid var(--color-border);
+  overflow-x: auto;
+}
+
+// 月表示は6週ぶんを折り返す。
+.calendar-month {
+  flex-wrap: wrap;
+
+  .calendar-day {
+    flex: 0 0 calc(100% / 7 - var(--border-width));
+    min-height: 6rem;
+  }
+
+  .calendar-day-body {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-height: 5rem;
+    padding: 1px;
+    // 時間の軸が無いので、1時間ごとの罫も出さない。
+    background-image: none;
+  }
+}
+
+.calendar-day {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 6rem;
+  background: var(--color-bg);
+}
+
+// 左端の時刻の目盛り。日の列と同じ高さの器に、割合で置く。
+.calendar-hours {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 3.5rem;
+  background: var(--color-bg);
+}
+
+.calendar-hours-body {
+  position: relative;
+  flex: 1;
+  min-height: 24rem;
+}
+
+.calendar-hour {
+  position: absolute;
+  right: var(--space-xs);
+  // 目盛りの線に対して、文字の中心ではなく上を合わせる。
+  transform: translateY(-0.1em);
+  font-size: var(--font-caption-size);
+  color: var(--color-text-muted);
+}
+
+.calendar-day-head {
+  padding: var(--space-xs);
+  border-bottom: var(--border-width) solid var(--color-border);
+  font-size: var(--font-caption-size);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+// ブロックの top / height は割合で入るので、基準になる高さが要る。
+.calendar-day-body {
+  position: relative;
+  flex: 1;
+  min-height: 24rem;
+  cursor: cell;
+  // 1時間ごとの罫。要素を24個並べるより軽く、目盛りと同じ位置に出る。
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--color-border) 0,
+    var(--color-border) 1px,
+    transparent 1px,
+    transparent calc(100% / 24)
+  );
+}
+
+.calendar-block {
+  position: absolute;
+  left: var(--space-xs);
+  right: var(--space-xs);
+  overflow: hidden;
+  padding: 0 var(--space-xs);
+  border: var(--border-width) solid var(--color-primary);
+  border-left-width: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-weak);
+  font-size: var(--font-caption-size);
+  text-align: left;
+  cursor: pointer;
+
+  // 自分の予定はつまんで動かせる（E-09-04）。
+  &.movable {
+    cursor: grab;
+  }
+
+  // 下端の1本。掴めることが分かる幅だけ出す。
+  .calendar-block-grip {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 6px;
+    cursor: ns-resize;
+
+    &:hover {
+      background: var(--color-primary);
+      opacity: 0.5;
+    }
+  }
+
+  // 月の枡では時刻の位置に置かず、上から順に並べる。
+  &.stacked {
+    position: static;
+    left: auto;
+    right: auto;
+    flex-shrink: 0;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  // 「予定あり」だけの枠は、開けないことが見て分かるようにする。
+  &.busy-only {
+    border-color: var(--color-border-strong);
+    background: var(--color-bg-subtle);
+    color: var(--color-text-muted);
+    cursor: default;
+  }
+
+  &.has-meeting {
+    border-color: var(--color-feature-meeting);
+  }
+}
+
+.calendar-empty {
+  margin-top: var(--space-lg);
+  text-align: center;
+}
+
+.event-form {
+  max-width: var(--layout-content-max);
+}
+
+// 比較は1人1行、日ごとに埋まりを重ねる。
+// 空き時間の比較表。人ごとの行を縦に積む。
+.availability {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  overflow-x: auto;
+}
+
+.availability-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-xs);
+}
+
+.availability-name {
+  flex: 0 0 8rem;
+  font-size: var(--font-caption-size);
+  align-self: center;
+}
+
+.availability-days {
+  display: flex;
+  flex: 1;
+  gap: var(--border-width);
+}
+
+.availability-day {
+  position: relative;
+  flex: 1;
+  // 押した高さがそのまま時刻になるので、1時間が数ピクセルは要る（E-09-15）。
+  height: 6rem;
+  background: var(--color-bg-subtle);
+  border: var(--border-width) solid var(--color-border);
+  cursor: cell;
+  // 6時間ごとの目印。空きを狙う手がかりになる。
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--color-border) 0,
+    var(--color-border) 1px,
+    transparent 1px,
+    transparent 25%
+  );
+
+  .busy {
+    position: absolute;
+    left: 0;
+    right: 0;
+    background: var(--color-primary);
+    opacity: 0.7;
+  }
+}
+
+// ------------------------------------------------------ システム設定（S-14）
+
+.settings-form {
+  max-width: var(--layout-content-max);
+  padding-bottom: var(--space-lg);
+
+  h3.section-heading {
+    margin-top: var(--space-lg);
+    padding-top: var(--space-md);
+    border-top: var(--border-width) solid var(--color-border);
+  }
+}
+
+// 左のメニュー。未設定の●が右端に付く。
+.settings-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+
+  &.selected {
+    color: var(--color-primary);
+    font-weight: 600;
+  }
+}
+
+.unset-mark {
+  margin-left: auto;
+  color: var(--color-warning);
+  font-size: var(--font-caption-size);
+}
+
+// 状態と空き容量。項目名と値を2列に。
+.settings-state {
+  display: grid;
+  grid-template-columns: 8rem 1fr;
+  gap: var(--space-xs) var(--space-sm);
+  margin: 0 0 var(--space-md);
+  padding: var(--space-sm);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-subtle);
+
+  dt {
+    color: var(--color-text-muted);
+    font-size: var(--font-caption-size);
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+// 本文の途中に差す警告。段落を増やさずに済ませる。
+.alert-inline {
+  color: var(--color-warning);
+  font-size: var(--font-caption-size);
+}
+
+.settings-audit {
+  margin-top: var(--space-lg);
+  padding-top: var(--space-sm);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+// 初期セットアップの一覧。印・説明・ボタンの3列。
+.setup-step {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  padding: var(--space-sm) 0;
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.setup-mark {
+  flex: 0 0 1.5rem;
+  text-align: center;
+}
+
+.setup-body {
+  flex: 1;
+
+  p {
+    margin: var(--space-xs) 0 0;
+  }
+}
+
+.field-required-mark {
+  margin-left: var(--space-xs);
+  padding: 0 var(--space-xs);
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-weak);
+  color: var(--color-danger);
+  font-size: var(--font-caption-size);
+}
+
+// ------------------------------------------------------ 通知（S-12・S-13-4）
+
+.bell-wrap {
+  position: relative;
+}
+
+.bell {
+  position: relative;
+}
+
+// 未読の数。0のときは要素ごと出さない。
+.bell-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 1.1rem;
+  padding: 0 3px;
+  border-radius: var(--radius-full);
+  background: var(--color-danger);
+  color: #fff;
+  font-size: 10px;
+  line-height: 1.1rem;
+  text-align: center;
+}
+
+// ベルの下に重ねる板。
+.bell-panel {
+  position: absolute;
+  top: calc(100% + var(--space-xs));
+  right: 0;
+  z-index: 20;
+  width: 24rem;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: var(--space-sm);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  box-shadow: var(--elevation-2);
+}
+
+.notification-full {
+  max-width: var(--layout-content-max);
+}
+
+.notification-filters {
+  margin: var(--space-sm) 0;
+  flex-wrap: wrap;
+}
+
+.notification-list {
+  margin: 0;
+}
+
+.notification-row {
+  border-bottom: var(--border-width) solid var(--color-border);
+
+  // 未読は印と地色の両方で示す（C-12-02）。色だけに頼らない。
+  &.unread {
+    background: var(--color-primary-weak);
+  }
+}
+
+.notification-open {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  width: 100%;
+  padding: var(--space-sm);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--color-bg-subtle);
+  }
+}
+
+.notification-mark {
+  flex: 0 0 0.75rem;
+  color: var(--color-primary);
+}
+
+.notification-icon {
+  flex: 0 0 1.25rem;
+}
+
+.notification-summary {
+  flex: 1;
+  min-width: 0;
+}
+
+.notification-when {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.notification-empty {
+  padding: var(--space-lg);
+  text-align: center;
+}
+
+// 種類×経路の表。
+.notification-settings {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: var(--space-sm);
+
+  th,
+  td {
+    padding: var(--space-xs) var(--space-sm);
+    border-bottom: var(--border-width) solid var(--color-border);
+    text-align: center;
+  }
+
+  th[scope="row"] {
+    text-align: left;
+    font-weight: 400;
+  }
+
+  thead th {
+    font-size: var(--font-caption-size);
+    color: var(--color-text-muted);
+  }
+
+  // 変更できない列は、押せない見た目にする。
+  .always-on {
+    color: var(--color-success);
+  }
+}
+
+// ------------------------------------------------------------ Wiki（S-11）
+
+.wiki-filters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.wiki-list {
+  margin: 0;
+}
+
+.wiki-row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &.selected {
+    background: var(--color-primary-weak);
+    color: var(--color-primary);
+    font-weight: 600;
+  }
+}
+
+.wiki-empty,
+.wiki-unselected {
+  padding: var(--space-lg);
+  text-align: center;
+}
+
+.wiki-page,
+.wiki-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  max-width: var(--layout-content-max);
+}
+
+// 読むほうは行を短く保つ。書くほうは編集欄なので広くてよい。
+.wiki-page {
+  max-width: var(--layout-read-max);
+}
+
+// 公開状態と更新の行。2段に分けて、状態を先に読ませる。
+.wiki-meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin: var(--space-sm) 0;
+  padding-bottom: var(--space-sm);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.wiki-scope {
+  font-size: var(--font-caption-size);
+  color: var(--color-feature-wiki);
+}
+
+.wiki-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-md) 0;
+}
+
+// 表題は見出しの位置にそのまま置く。
+.wiki-title-input {
+  flex: 1;
+  font-size: var(--font-title-size);
+  font-weight: 600;
+}
+
+.wiki-textarea {
+  flex: 1;
+  min-height: 24rem;
+  padding: var(--space-sm);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-mono-size);
+  line-height: var(--line-body);
+  resize: vertical;
+}
+
+// プレビューは編集欄と同じ高さの器に入れる。切り替えで位置が跳ねない。
+.wiki-preview {
+  min-height: 24rem;
+  padding: var(--space-sm);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-subtle);
+}
+
+.insert-links {
+  display: flex;
+  gap: var(--space-xs);
+  margin-left: auto;
+}
+
+// 公開設定で選んだ相手の並び。
+.chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin: var(--space-xs) 0;
+}
+
+// -------------------------------------------------------- 監査ログ（S-15）
+
+.audit-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: var(--space-sm) 0;
+  padding-bottom: var(--space-sm);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+// 「期間 [日付]〜[日付]」を1つのまとまりに見せる。
+.field-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--font-caption-size);
+  color: var(--color-text-muted);
+}
+
+// 一覧を表で見せるとき。監査ログ・Web会議・課題が使う。
+// **項目を空白で繋いで並べない**——題名と状態が地続きに見えて読めない
+//（実機確認 2026-09-05）。桁が分かれていれば目が迷わない。
+.audit-table,
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: var(--space-xs) var(--space-sm);
+    border-bottom: var(--border-width) solid var(--color-border);
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  thead th {
+    position: sticky;
+    top: 0;
+    background: var(--color-bg);
+    font-size: var(--font-caption-size);
+    color: var(--color-text-muted);
+  }
+}
+
+.audit-row {
+  cursor: pointer;
+
+  &:hover {
+    background: var(--color-bg-subtle);
+  }
+
+  &.selected {
+    background: var(--color-primary-weak);
+  }
+
+  // 失敗は色だけでなく、結果の列の文字そのものでも分かる。
+  &.failed td:last-child {
+    color: var(--color-danger);
+  }
+}
+
+.audit-empty {
+  padding: var(--space-lg);
+  text-align: center;
+}
+
+.audit-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+  padding: var(--space-sm) 0;
+}
+
+.audit-detail {
+  padding-top: var(--space-sm);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.audit-fields {
+  display: grid;
+  grid-template-columns: 6rem 1fr;
+  gap: var(--space-xs) var(--space-sm);
+  margin: 0;
+
+  dt {
+    color: var(--color-text-muted);
+    font-size: var(--font-caption-size);
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+// 上限を超えていて押せない書き出し。見た目で押せないと分かるようにする。
+.disabled-link {
+  color: var(--color-text-disabled);
+  border-color: var(--color-border);
+  pointer-events: none;
+}
+
+// ------------------------------------------ バックアップ・復旧（S-14-6）
+
+.backup-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: var(--space-md);
+
+  th,
+  td {
+    padding: var(--space-xs) var(--space-sm);
+    border-bottom: var(--border-width) solid var(--color-border);
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  thead th {
+    font-size: var(--font-caption-size);
+    color: var(--color-text-muted);
+  }
+
+  // 失敗した世代は、状態の欄の文字でも分かる。
+  tr.failed td {
+    color: var(--color-text-muted);
+  }
+}
+
+.backup-actions {
+  display: flex;
+  gap: var(--space-xs);
+  justify-content: flex-end;
+}
+
+// Web会議（S-10-3）。映像のタイルの中身は meeting.js が入れるので、
+// ここで決めるのは器の形だけにする。
+.meeting-stage {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-sm);
+  min-height: 12rem;
+  padding: var(--space-sm);
+  background: var(--color-bg-subtle);
+  border-radius: var(--radius-md);
+}
+
+.video-tile {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #000;
+  border-radius: var(--radius-sm);
+}
+
+.video-tile-media {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.video-tile-name {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  padding: 0 var(--space-xs);
+  font-size: var(--font-caption-size);
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+// 録画中は消えない位置に置く（screen_meeting §7）。
+.recording-badge {
+  margin-left: var(--space-sm);
+  color: var(--color-danger);
+  font-weight: 700;
+}
+
+.participant-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li.speaking {
+    font-weight: 700;
+  }
+}
+
+.room-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+}
+
+.guest-request {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+// ホワイトボード（S-10-3・C-10-12）。開くと映像は脇へ寄る。
+.meeting-stage.aside {
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 10rem));
+  min-height: 0;
+}
+
+.whiteboard {
+  margin-top: var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: #fff;
+}
+
+.whiteboard-surface {
+  display: block;
+  width: 100%;
+  height: 24rem;
+  // 描いている間に画面が引っぱられないように。
+  touch-action: none;
+  cursor: crosshair;
+}
+
+// ── 様式に無かった名前 ────────────────────────────────────────────────
+// いずれも画面側では使われていたのに、指定が1行も無かった（2026-09-04）。
+
+// Web会議は一覧・待合・会議室のどれか1枚を出す。ペイン3と同じ扱いで、
+// 与えられた幅いっぱいに広がる。
+.meeting-list,
+.issue-screen,
+.lobby,
+.meeting-room {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-xl);
+  overflow: auto;
+}
+
+// 一覧と待合は読みやすい幅で止める。会議室は映像を置くので止めない。
+.meeting-list,
+.issue-screen,
+.lobby {
+  max-width: var(--layout-content-max);
+}
+
+// 行の中に置く小さめのボタン。行の高さを崩さない。
+.btn-small {
+  min-height: var(--layout-row-height);
+  padding: 0 var(--space-sm);
+  font-size: var(--font-caption-size);
+}
+
+// 見た目はリンク、実体はボタン。一覧の行から詳細を開くのに使う。
+// 押せることが分かる必要があるので、色と下線でリンクに合わせる。
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+// 期限を過ぎている、あるいは基準を超えている行。色だけに頼らず、
+// 画面側が「⚠超過」などの言葉を併記している（`10_standard_ui.md` §6）。
+.overdue {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+// 記入欄に添える短い説明。`.field` の中では1行を占める。
+.field-hint {
+  flex-basis: 100%;
+  margin: var(--space-xs) 0 0;
+  font-size: var(--font-caption-size);
+  color: var(--color-text-muted);
+}
+
+// メールの本文を書く欄。既定の1行では短すぎる。
+.compose-input {
+  min-height: 12rem;
+  resize: vertical;
+}
+
+// 初期設定の手順。上から順に読ませる。
+.setup-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+// 表の行のうち、押せるもの。行ごと押させると当たりが大きく、探しやすい。
+.data-table tbody tr {
+  cursor: pointer;
+
+  &:hover {
+    background: var(--color-bg-subtle);
+  }
+
+  &.selected {
+    background: var(--color-primary-weak);
+  }
+}
+
+// 題名の桁だけは折り返してよい。他は1行に収める。
+.data-table .cell-wrap {
+  white-space: normal;
+  min-width: 12rem;
+}
+
+// ペイン2の中で、縁に貼り付かないようにするもの。行と同じ余白に揃える
+//（実機確認 2026-09-05：左に余白が無く、文字が枠線に接していた）。
+.pane-list > .field,
+.pane-list > .field-check,
+.pane-list > .dialog-actions,
+.pane-list > .muted,
+.pane-list > .alert {
+  margin-left: var(--space-sm);
+  margin-right: var(--space-sm);
+}
+
+// 一覧の1行。`.space-row` と同じ間合いで、押せることが分かる。
+.list-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-xs) var(--space-sm);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--color-bg-subtle);
+  }
+
+  &.selected {
+    background: var(--color-primary-weak);
+  }
+}
+
+// 月のカレンダー。日を縦一列に並べると、月末を選ぶのに目で追う距離が長い
+//（実機確認 2026-09-05）。7列に畳めば一目で選べる。
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  padding: var(--space-sm);
+}
+
+.calendar-heading {
+  font-size: var(--font-caption-size);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.calendar-day {
+  min-height: var(--layout-touch-target);
+  padding: 2px;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  line-height: 1.2;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--color-bg-subtle);
+  }
+
+  &.selected {
+    background: var(--color-primary-weak);
+    border-color: var(--color-primary);
+  }
+
+  // 記録がまだ無い日。押せるが、済んだ日と見分けがつく。
+  &.blank {
+    color: var(--color-text-muted);
+  }
+
+  &.settled {
+    font-weight: 600;
+  }
+}
+
+// 日にちの下に小さく添える印（休暇・確定など）。
+.calendar-mark {
+  display: block;
+  font-size: 10px;
+  color: var(--color-text-muted);
+}
+
+// 月の中で、1日が始まるまでの空き。
+.calendar-gap {
+  visibility: hidden;
+}
+
+// 記入欄のうち、幅を取ったほうが読みやすいもの（絞り込み・選択肢など）。
+.input-wide {
+  min-width: 14rem;
+  max-width: 22rem;
+}

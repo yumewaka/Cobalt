@@ -1,0 +1,38 @@
+[package]
+name = "cobalt-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cobalt-app = { workspace = true, features = ["ssr"] }
+cobalt-core = { workspace = true }
+cobalt-db = { workspace = true }
+cobalt-mail = { workspace = true }
+cobalt-storage = { workspace = true }
+
+leptos = { workspace = true, features = ["ssr"] }
+leptos_axum = { workspace = true }
+leptos_router = { workspace = true, features = ["ssr"] }
+server_fn = { workspace = true }
+
+# multipart はアップロードの受け口（S-07 E-07-04）に必要。
+axum = { workspace = true, features = ["multipart"] }
+tower = { workspace = true }
+tower-http = { workspace = true }
+tower-cookies = { workspace = true }
+tokio = { workspace = true }
+# Chat の実時間配信（S-06 §4.4）は SSE。tokio-stream が broadcast を
+# ストリームに変え、futures がそれを組み立てる。
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures = "0.3"
+
+anyhow = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+# ディレクトリのダウンロードは zip 化して返す（S-07 E-07-07）。
+zip = { version = "2", default-features = false, features = ["deflate"] }
