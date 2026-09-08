@@ -94,23 +94,28 @@ pub fn AttendanceScreen() -> impl IntoView {
                             </ul>
                         }.into_any(),
                         Ok(view) => view! {
-                            // 基準がどの組織かを必ず出す。数字だけでは説明できない。
-                            <p class="muted">"基準：" {view.organization.clone()} "（主たる所属）"</p>
-                            <p>
-                                "合計 " {duration(view.worked_minutes)}
-                                "　残業 " {duration(view.overtime_minutes)}
-                            </p>
-                            <ul class="plain-list">
-                                {view.thresholds.iter().map(|mark| {
-                                    let passed = mark.passed;
-                                    view! {
-                                        <li class:overdue=passed>
-                                            {mark.hours} "時間 "
-                                            {if passed { "⚠ 超過" } else { "" }}
-                                        </li>
-                                    }
-                                }).collect_view()}
-                            </ul>
+                            // 月ぜんたいの数字。器にまとめて、枠線から離す。
+                            <div class="pane-section">
+                                // 基準がどの組織かを必ず出す。数字だけでは説明できない。
+                                <p class="muted">
+                                    "基準：" {view.organization.clone()} "（主たる所属）"
+                                </p>
+                                <p>
+                                    "合計 " {duration(view.worked_minutes)}
+                                    "　残業 " {duration(view.overtime_minutes)}
+                                </p>
+                                <ul class="plain-list">
+                                    {view.thresholds.iter().map(|mark| {
+                                        let passed = mark.passed;
+                                        view! {
+                                            <li class:overdue=passed>
+                                                {mark.hours} "時間 "
+                                                {if passed { "⚠ 超過" } else { "" }}
+                                            </li>
+                                        }
+                                    }).collect_view()}
+                                </ul>
+                            </div>
                             // **カレンダーで選ばせる。** 縦一列に並べると
                             // 月末を選ぶのに目で追う距離が長く、日付の横に
                             // 時間まで置くと日付が読めない。時間はその日を

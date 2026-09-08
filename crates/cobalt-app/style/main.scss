@@ -2270,7 +2270,10 @@ body {
 //（実機確認 2026-09-05）。7列に畳めば一目で選べる。
 .calendar-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  // **`minmax(0, …)` にする。** 既定では枠が中身より小さくなれないので、
+  // 7つ並べるとペインの幅（280px）を越えてはみ出し、隣のペインに重なる
+  //（実機確認 2026-09-07）。
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 2px;
   padding: var(--space-sm);
 }
@@ -2282,8 +2285,11 @@ body {
 }
 
 .calendar-day {
+  // 同上——枠の中で縮めるようにする。
+  min-width: 0;
   min-height: var(--layout-touch-target);
-  padding: 2px;
+  padding: 2px 0;
+  font-size: var(--font-caption-size);
   border: var(--border-width) solid transparent;
   border-radius: var(--radius-sm);
   background: var(--color-bg);
@@ -2327,4 +2333,9 @@ body {
 .input-wide {
   min-width: 14rem;
   max-width: 22rem;
+}
+
+// ペイン2の中の、ひとまとまり。枠線から離して読ませる。
+.pane-section {
+  padding: var(--space-sm);
 }
