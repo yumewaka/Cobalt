@@ -15,7 +15,7 @@ use cobalt_core::ids::{AffiliationId, OrganizationId, UserId};
 use cobalt_core::models::common::{ActorRef, Meta};
 use cobalt_core::models::org::{Affiliation, Organization, User};
 use cobalt_core::models::system::{AuditCategory, AuditResult};
-use tracing::{info, warn};
+use tracing::info;
 
 use crate::audit::NewAuditEntry;
 use crate::credentials::generate_temporary_password;
@@ -142,15 +142,9 @@ impl Db {
             email = %user.email,
             "初期構築を実行しました"
         );
-        if generated {
-            // Shown once, deliberately, because there is no other way for the
-            // operator to get in (§1.2 step 2).
-            warn!(
-                user = %user.id,
-                "初期管理ユーザの仮パスワード: {password}（初回ログイン後に変更してください）"
-            );
-        }
-
+        // **出力は呼び出し側の責務。** ここで出しつつ返り値にも載せていたため、
+        // 返り値は誰も読まず、doc コメントとも食い違っていた
+        //（配備報告 2026-09-09 F-10）。
         Ok(BootstrapOutcome::Created {
             organization: organization.id,
             user: user.id,

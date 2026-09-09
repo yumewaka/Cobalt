@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# 自分の環境に直すこと。既定のままだと `default` に入る。
+namespace: cobalt
+
+resources:
+  - pvc.yaml
+  - secret.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+
+# **取得元を自分のレジストリに差し替えること。**
+# 名前だけだと `docker.io/library/cobalt` と解釈される
+# （配備報告 2026-09-09 F-06）。
+images:
+  - name: localhost/cobalt
+    newName: registry.example.jp/cobalt
+    newTag: "2026-09-09"

@@ -33,7 +33,12 @@ const SESSION_COOKIE: &str = "cobalt_session";
 ///
 /// `/chat/` and `/mail/` carry their trailing slash on purpose: the pages are
 /// `/chat` and `/mail`, which do not match and stay gated.
-const OPEN_PREFIXES: [&str; 8] = [
+const OPEN_PREFIXES: [&str; 9] = [
+    // 生死確認。**セッションを持たない相手が叩く。** 関門に judgeさせると
+    // ログイン画面へ 302 で流れ、probe は「異常」と読む——実際にそうなった
+    //（配備報告 2026-09-09 F-03 の対応中に確認）。
+    // 何も明かさない：応答は `ok` か `unavailable` の一語だけ。
+    "/healthz",
     "/api/",
     "/files/",
     "/audit/",

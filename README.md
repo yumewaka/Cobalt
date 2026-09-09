@@ -78,7 +78,7 @@ F-11 が使うメディア基盤（LiveKit・Redis・Egress）の構成は
 | `COBALT_BIND` | - | `0.0.0.0:3000` | 待ち受けアドレス |
 | `COBALT_STORAGE_ROOT` | - | 未設定 | Webストレージのrootの初期値。**通常は S-14-1 の画面から設定する**。システム設定に値がある場合は無視する |
 | `COBALT_ADMIN_EMAIL` | - | `admin@example.invalid` | 初回起動時に作る管理ユーザ |
-| `COBALT_ADMIN_PASSWORD` | - | 自動生成 | 未指定なら仮パスワードを生成し、起動ログに1度だけ出力する |
+| `COBALT_ADMIN_PASSWORD` | - | 自動生成 | 未指定なら仮パスワードを生成し、起動ログに1度だけ出力する。**配備では必ず指定すること**（下記） |
 | `COBALT_ADMIN_FAMILY_NAME` / `COBALT_ADMIN_GIVEN_NAME` | - | `システム` / `管理者` | 同上 |
 
 設定はこれだけで、残りはシステム設定画面（S-14）とDBに集約する（`05_non_functional.md` §8）。
@@ -104,15 +104,52 @@ cargo leptos build --release
 COBALT_ENCRYPTION_KEY=... ./target/release/cobalt-server
 ```
 
+**実行ファイルの隣に `hash.txt` を置くこと。** 配布物の名前に内容のハッシュが
+入っているので、その対応表が無いと**起動後の全要求が落ちる**。読まれるのは
+`LEPTOS_SITE_ROOT` ではなく実行ファイルと同じディレクトリで、`cargo leptos build`
+は `target/<profile>/hash.txt` に書く。起動時に確かめて止めるようにしてあるが、
+運びそこねやすい（配備報告 2026-09-09 F-01）。
+
+### 生死確認
+
+`/healthz` がデータベースまで確かめて `200` を返す。**TCP や `/` では足りない**
+——「プロセスは生きているが全要求が失敗する」状態を見分けられず、実際にその
+壊れ方をした（配備報告 2026-09-09 F-01・F-03）。
+
+### 入れなくなったとき
+
+初期管理者の仮パスワードは**起動記録に1度だけ**出る。Kubernetes では Pod を
+作り直すと記録ごと消え、誰も入れなくなる（配備報告 2026-09-09 F-09）。
+
+**配備では `COBALT_ADMIN_PASSWORD` を明示して初回を起こすこと。** それでも
+入れなくなったら、**サーバを止めてから**次を実行する（組込みDBは同時に1つしか
+開けない）。
+
+```sh
+COBALT_ENCRYPTION_KEY=... COBALT_ADMIN_PASSWORD='(新しい値)' \
+  ./cobalt-server reset-password admin@example.jp
+```
+
+新しい値を引数ではなく環境変数で受けるのは、引数はプロセス一覧から読めるため。
+設定後は次回ログイン時に変更を求める。
+
 ### コンテナ
 
 ```sh
-docker build -t cobalt .
+docker build -t localhost/cobalt:latest .
 docker run --rm -p 3000:3000 \
   -e COBALT_ENCRYPTION_KEY=... \
+  -e COBALT_ADMIN_EMAIL=admin@example.jp -e COBALT_ADMIN_PASSWORD=... \
   -v cobalt-data:/data -v cobalt-storage:/storage \
-  cobalt
+  localhost/cobalt:latest
 ```
+
+**名前に取得元を書くこと。** `cobalt:latest` は Kubernetes では
+`docker.io/library/cobalt:latest` と解釈され、ノードに無ければ Docker Hub の
+同名の別物を取りに行く経路が開く（配備報告 2026-09-09 F-06）。
+
+Kubernetes へ置くなら [`deploy/k8s/`](deploy/k8s/) に雛形がある。Ingress は
+**既定値のままでは Chat とアップロードが壊れる**ので、そちらの README を読むこと。
 
 初回起動では「管理者」組織と管理ユーザ1名が作られ、仮パスワードでのログイン後に
 パスワード変更（S-01-2）を経て、システム設定でWebストレージrootを指定すると

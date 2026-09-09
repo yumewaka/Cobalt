@@ -1,0 +1,98 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cobalt
+  labels:
+    app.kubernetes.io/name: cobalt
+spec:
+  # **1つだけ。** 組み込みの RocksDB は同時に1プロセスしか開けない。増やすと
+  # 2つ目が起動できないか、悪くすればデータを壊す。
+  replicas: 1
+  strategy:
+    # 同じ理由で、入れ替えは「古いのを止めてから新しいのを起こす」。
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cobalt
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cobalt
+    spec:
+      # **`fsGroup` を外さないこと。** イメージは uid 10001 で動くが、
+      # 用意されるボリュームは root 所有で来る。これが無いと RocksDB が
+      # `/data` に書けない（配備報告 2026-09-09 F-08）。
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: cobalt
+          # 取得元まで書く。`cobalt:latest` は `docker.io/library/cobalt:latest`
+          # と解釈される（配備報告 2026-09-09 F-06）。
+          # `kustomization.yaml` の `images:` で自分のレジストリに差し替える。
+          image: localhost/cobalt:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: COBALT_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: cobalt-secrets
+                  key: COBALT_ENCRYPTION_KEY
+            # 初回だけ要る。仮パスワードを自動生成させると、起動記録に1度
+            # 出るだけで、Pod を作り直すと消える（配備報告 2026-09-09 F-09）。
+            # 落ち着いたらこの2つは外してよい。
+            - name: COBALT_ADMIN_EMAIL
+              valueFrom:
+                secretKeyRef:
+                  name: cobalt-bootstrap
+                  key: COBALT_ADMIN_EMAIL
+                  optional: true
+            - name: COBALT_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: cobalt-bootstrap
+                  key: COBALT_ADMIN_PASSWORD
+                  optional: true
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: storage
+              mountPath: /storage
+          # **データベースまで確かめる経路を使う。** プロセスが生きている
+          # だけでは足りない——配布物の対応表が欠けていたとき、Pod は
+          # `Running` のまま全要求が失敗した（配備報告 2026-09-09 F-01）。
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            # 初回は初期構築とインデックス作成が入る。
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: cobalt-data
+        - name: storage
+          persistentVolumeClaim:
+            claimName: cobalt-storage

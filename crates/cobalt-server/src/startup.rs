@@ -51,8 +51,23 @@ pub async fn prepare(
     // 4. The 「管理者」 organization and its first member.
     match db.bootstrap(admin).await? {
         BootstrapOutcome::AlreadyInitialized => {}
-        BootstrapOutcome::Created { user, .. } => {
+        BootstrapOutcome::Created {
+            user,
+            temporary_password,
+            ..
+        } => {
             info!(%user, "初期管理ユーザを作成しました。ログイン後にシステム設定へ進んでください");
+            if let Some(password) = temporary_password {
+                // 意図して1度だけ出す。他に入る手立てが無い（§1.2 step 2）。
+                //
+                // **記録が消える置き方では取り逃す。** Pod を作り直すとログ
+                // ごと消え、入れなくなる（配備報告 2026-09-09 F-09）。
+                // `COBALT_ADMIN_PASSWORD` を与えて初回を起こすのが確実。
+                warn!(
+                    %user,
+                    "初期管理ユーザの仮パスワード: {password}（初回ログイン後に変更してください）"
+                );
+            }
         }
     }
 

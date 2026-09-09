@@ -1,0 +1,33 @@
+# **既定値のままでは Chat とアップロードが壊れる。**
+# 4つとも理由がある（配備報告 2026-09-09 F-05）。別の Ingress Controller を
+# 使うなら、同じ意味の設定に読み替えること。
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cobalt
+  annotations:
+    # Chat の `/chat/stream` は SSE。応答を溜められると、メッセージが届かず
+    # 画面が止まって見える。
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    # その接続は張りっぱなしになる。既定の60秒では切られ、切断と再接続を
+    # 繰り返す。
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    # 1ファイルの上限は 2GB（`design/05_non_functional.md`）。既定の 1MB では
+    # そこに届く前に 413 で失敗する。
+    nginx.ingress.kubernetes.io/proxy-body-size: "2g"
+    # 大きなアップロードを、いったんディスクに溜めさせない。
+    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+spec:
+  ingressClassName: nginx
+  rules:
+    # 自分のホスト名に直すこと。
+    - host: cobalt.example.jp
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: cobalt
+                port:
+                  name: http

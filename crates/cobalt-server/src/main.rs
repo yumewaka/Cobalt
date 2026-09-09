@@ -10,7 +10,10 @@
 
 use std::net::SocketAddr;
 
-use axum::routing::any;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, get};
 use axum::Router;
 use cobalt_app::state::AppState;
 use cobalt_app::{shell, App};
@@ -29,6 +32,52 @@ mod jobs;
 mod mail;
 mod meeting;
 mod startup;
+
+/// Refuse to start without the table that maps the hashed asset names.
+///
+/// `hash-files = true` makes the names carry a digest, and the reader looks
+/// for `hash.txt` **beside the executable** — not in the site root. A build
+/// that copies the binary without it starts, serves, and panics on every
+/// request (配備報告 2026-09-09 F-01).
+///
+/// # Errors
+/// When the file is not where the reader will look for it.
+fn require_hash_file() -> anyhow::Result<()> {
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("hash.txt")));
+    match beside {
+        Some(path) if path.is_file() => Ok(()),
+        Some(path) => Err(anyhow::anyhow!(
+            "配布物の対応表が見つかりません: {}。\
+             `cargo leptos build` が作る `target/<profile>/hash.txt` を、\
+             実行ファイルと同じディレクトリへ置いてください",
+            path.display()
+        )),
+        None => Err(anyhow::anyhow!("実行ファイルの位置を特定できません")),
+    }
+}
+
+/// The health route, shaped like the other sub-routers so the state lines up.
+fn health_router(state: AppState) -> Router<leptos::config::LeptosOptions> {
+    Router::new()
+        .route("/healthz", get(healthz))
+        .with_state(state)
+}
+
+/// Whether the server can do its work, for a readiness probe.
+///
+/// Asks the database something real: a process that is up but cannot read its
+/// own settings is not ready, and that is exactly the state F-01 produced.
+async fn healthz(State(state): State<AppState>) -> Response {
+    match state.db.system_setting().await {
+        Ok(_) => (StatusCode::OK, "ok").into_response(),
+        Err(error) => {
+            tracing::warn!(%error, "生死確認に失敗しました");
+            (StatusCode::SERVICE_UNAVAILABLE, "unavailable").into_response()
+        }
+    }
+}
 
 fn main() -> anyhow::Result<()> {
     // The SSR render and the embedded database are both stack-hungry; give the
@@ -51,6 +100,46 @@ fn main() -> anyhow::Result<()> {
         .unwrap_or_else(|_| Err(anyhow::anyhow!("main thread panicked")))
 }
 
+/// Set one user's password with the server stopped.
+///
+/// The way back in when the initial password is gone — on a cluster the
+/// startup log goes with the Pod (配備報告 2026-09-09 F-09).
+///
+/// Reads the new password from `COBALT_ADMIN_PASSWORD` rather than the command
+/// line: arguments are visible to anyone who can list processes.
+///
+/// # Errors
+/// When the environment is incomplete, the database will not open, or no user
+/// holds that address.
+async fn reset_password(email: &str) -> anyhow::Result<()> {
+    use cobalt_core::models::common::ActorRef;
+
+    let config = config::BootConfig::from_env()?;
+    let password = std::env::var("COBALT_ADMIN_PASSWORD").map_err(|_| {
+        anyhow::anyhow!(
+            "新しいパスワードは COBALT_ADMIN_PASSWORD で与えてください\
+             （引数に書くと、プロセス一覧から読めてしまいます）"
+        )
+    })?;
+
+    let db = Db::connect(&config.data_dir)
+        .await
+        .map_err(|error| anyhow::anyhow!("データベースを開けません: {error}"))?;
+    let user = db
+        .find_user_by_email(email)
+        .await
+        .map_err(|error| anyhow::anyhow!("利用者を探せません: {error}"))?
+        .ok_or_else(|| anyhow::anyhow!("そのメールアドレスの利用者が見つかりません"))?;
+
+    db.set_password(&user.id, &password, true, ActorRef::System)
+        .await
+        .map_err(|error| anyhow::anyhow!("パスワードを設定できません: {error}"))?;
+
+    // 値そのものは出さない（`design/05_non_functional.md` §8）。
+    info!(user = %user.id, email = %user.email, "パスワードを設定しました。次回ログイン時に変更を求めます");
+    Ok(())
+}
+
 async fn run() -> anyhow::Result<()> {
     // Structured output on stdout, collected by the container platform. The
     // audit log is a separate channel and lives in the database
@@ -65,6 +154,25 @@ async fn run() -> anyhow::Result<()> {
                 .unwrap_or_else(|_| "info,cobalt=debug".into()),
         )
         .init();
+
+    // 引数がひとつ与えられていれば、それは復旧の求めである。サーバは
+    // 起こさない——組み込みのデータベースは同時に1つしか開けない。
+    let mut args = std::env::args().skip(1);
+    if let Some(command) = args.next() {
+        return match (command.as_str(), args.next()) {
+            ("reset-password", Some(email)) => reset_password(&email).await,
+            _ => Err(anyhow::anyhow!(
+                "使い方: cobalt-server [reset-password <メールアドレス>]\n\
+                 引数なしでサーバを起動します。復旧はサーバを止めてから行ってください"
+            )),
+        };
+    }
+
+    // 0. 配布物の対応表。**何かを始める前に確かめる。**
+    //    後ろに置くと、初期構築だけ済ませてから止まる——管理ユーザが作られ、
+    //    仮パスワードが記録に出たきり失われ、次の起動では「構築済み」に
+    //    なって誰も入れない（実機確認 2026-09-09）。
+    require_hash_file()?;
 
     // 1. The environment: data directory and encryption key.
     let config = config::BootConfig::from_env()?;
@@ -109,13 +217,19 @@ async fn run() -> anyhow::Result<()> {
         //
         // 名前が版ごとに変わらないと、ブラウザは手元の写しを使い続ける。実機
         // 確認では**直した修正が届かないまま同じ不具合を3度報告させた**。
-        // 対応表は実行ファイルと同じディレクトリの `hash.txt` から読まれ、
-        // 無ければハッシュ無しの名前に落ちるので、単体で組んだ場合も動く。
+        // 対応表は**実行ファイルと同じディレクトリ**の `hash.txt` から読まれる。
+        // **無いと落ちる。** ハッシュ無しの名前に落ちる、と書いてあったが誤り
+        // で、leptos 0.8.20 は panic する。プロセスは生き続けたまま毎回の要求
+        // だけが切れるので、外からは正常に見える（配備報告 2026-09-09 F-01）。
         .hash_files(true)
         .build();
     let routes = generate_route_list(App);
 
     let app = Router::new()
+        // 生死確認（配備報告 2026-09-09 F-03）。**データベースに実際に問う。**
+        // プロセスが生きているだけでは足りない——F-01 は「Pod は Running、
+        // 全要求は失敗」という壊れ方で、TCP を見ているだけでは正常に見えた。
+        .merge(health_router(state.clone()))
         // Server functions are mounted explicitly: the generated route list
         // covers pages only.
         .route("/api/{*fn_name}", any(leptos_axum::handle_server_fns))

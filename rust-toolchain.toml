@@ -1,3 +1,8 @@
 [toolchain]
-channel = "nightly"
+# **版を据え置く。** 浮かせておくと、組んだ日の nightly に結果が左右される。
+# 2026-09-09 の配備で 1.100.0-nightly (cea272fa3 2026-09-07) が SurrealDB の
+# 間接依存 `diskann-wide` を通せず、ビルドが止まった（配備報告 F-02）。
+# magnetite-migrate は同じ罠を先に踏んで据え置いており、その日付が復旧の
+# 決め手になった。上げるときは全ワークスペースを通してから、日付ごと書く。
+channel = "nightly-2026-08-17"   # 1.100.0-nightly (34baba539 2026-08-16)
 targets = ["wasm32-unknown-unknown"]

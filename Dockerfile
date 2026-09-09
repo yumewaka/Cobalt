@@ -31,6 +31,10 @@ WORKDIR /app
 
 COPY --from=builder --chown=cobalt:cobalt /build/target/release/cobalt-server /app/cobalt-server
 COPY --from=builder --chown=cobalt:cobalt /build/target/site /app/site
+# **対応表も要る。** 配布物の名前に内容のハッシュが入っているので、その
+# 対応表が無いと起動後の全要求が落ちる。読まれるのは `LEPTOS_SITE_ROOT` では
+# なく**実行ファイルの隣**（配備報告 2026-09-09 F-01）。
+COPY --from=builder --chown=cobalt:cobalt /build/target/release/hash.txt /app/hash.txt
 
 ENV COBALT_DATA_DIR=/data/cobalt-db \
     COBALT_BIND=0.0.0.0:3000 \

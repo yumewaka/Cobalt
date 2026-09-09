@@ -1,0 +1,30 @@
+# 2つとも書き込めること。データベースは RocksDB なので、同時に2箇所から
+# 開くことはできない——`ReadWriteOnce` で足りるし、それ以上にしてはいけない。
+#
+# **`storageClassName` を自分の環境のものに直すこと。** 既定クラスの無い
+# クラスタでは、指定しないと PVC が永久に `Pending` のまま止まり、Pod は
+# `FailedScheduling` から進まない。原因の分かりにくい止まり方になる
+# （配備報告 2026-09-09 F-07 は別リポジトリへの指摘だが、同じ罠を踏む）。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cobalt-data
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn
+  resources:
+    requests:
+      # 組み込みデータベース。利用者500人・10組織の想定（`01` §7.1）。
+      storage: 20Gi
+---
+# Webストレージの実体。ここだけは大きくなる。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cobalt-storage
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 200Gi
