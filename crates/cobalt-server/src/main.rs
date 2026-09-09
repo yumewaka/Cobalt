@@ -137,6 +137,15 @@ async fn reset_password(email: &str) -> anyhow::Result<()> {
 
     // 値そのものは出さない（`design/05_non_functional.md` §8）。
     info!(user = %user.id, email = %user.email, "パスワードを設定しました。次回ログイン時に変更を求めます");
+
+    // 運用者への報告は**記録とは別に**、標準出力へ必ず出す。復旧は
+    // うまくいっていない時に使うもので、そういう現場ほど RUST_LOG を
+    // 絞っている——`warn` にしてあると上の info! は消え、終了コードだけが
+    // 頼りになる（実機確認 2026-09-10）。
+    println!(
+        "{} ({}) のパスワードを設定しました。次回ログイン時に変更を求めます",
+        user.email, user.id
+    );
     Ok(())
 }
 
