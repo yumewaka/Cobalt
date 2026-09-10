@@ -62,18 +62,35 @@ fn require_hash_file() -> anyhow::Result<()> {
 fn health_router(state: AppState) -> Router<leptos::config::LeptosOptions> {
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/readyz", get(readyz))
         .with_state(state)
 }
 
-/// Whether the server can do its work, for a readiness probe.
+/// Whether the process is alive, for a **liveness** probe.
+///
+/// **依存先を一切見ない。** ここでデータベースを見ると、DB が壊れたときに
+/// kubelet が Pod を落とし続ける——再起動しても DB は直らないので、
+/// 再起動を繰り返すだけになる（改善計画 2026-09-10 型1）。
+/// 「いま要求を回してよいか」は `/readyz` の担当。
 ///
 /// Asks the database something real: a process that is up but cannot read its
 /// own settings is not ready, and that is exactly the state F-01 produced.
-async fn healthz(State(state): State<AppState>) -> Response {
+async fn healthz() -> Response {
+    // 応答から内部構成を推し量られないよう、一語に留める。
+    (StatusCode::OK, "ok").into_response()
+}
+
+/// Whether the server can serve requests, for a **readiness** probe.
+///
+/// データベースへ実際に問う。落ちているあいだ Service から外れるが、
+/// プロセスは落とされない——直るまで待てる（改善計画 2026-09-10 型1）。
+///
+/// 詳細は記録にだけ書く。応答は `unavailable` の一語。
+async fn readyz(State(state): State<AppState>) -> Response {
     match state.db.system_setting().await {
         Ok(_) => (StatusCode::OK, "ok").into_response(),
         Err(error) => {
-            tracing::warn!(%error, "生死確認に失敗しました");
+            tracing::warn!(%error, "疎通確認に失敗しました");
             (StatusCode::SERVICE_UNAVAILABLE, "unavailable").into_response()
         }
     }

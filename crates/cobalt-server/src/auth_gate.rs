@@ -33,12 +33,14 @@ const SESSION_COOKIE: &str = "cobalt_session";
 ///
 /// `/chat/` and `/mail/` carry their trailing slash on purpose: the pages are
 /// `/chat` and `/mail`, which do not match and stay gated.
-const OPEN_PREFIXES: [&str; 9] = [
-    // 生死確認。**セッションを持たない相手が叩く。** 関門に judgeさせると
-    // ログイン画面へ 302 で流れ、probe は「異常」と読む——実際にそうなった
-    //（配備報告 2026-09-09 F-03 の対応中に確認）。
+const OPEN_PREFIXES: [&str; 10] = [
+    // 生死確認と疎通確認。**セッションを持たない相手が叩く。** 関門に
+    // judge させるとログイン画面へ 302 で流れ、probe は「異常」と読む
+    //——実際にそうなった（配備報告 2026-09-09 F-03 の対応中に確認）。
+    // **2本ある。片方だけ通すと同じ罠を半分だけ踏む**（改善計画 2026-09-10 型1）。
     // 何も明かさない：応答は `ok` か `unavailable` の一語だけ。
     "/healthz",
+    "/readyz",
     "/api/",
     "/files/",
     "/audit/",
@@ -140,6 +142,19 @@ fn safe_return_path(path: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 生死確認と疎通確認は**2本とも**通す。
+    ///
+    /// 片方だけ通すと、そちらの probe だけが 302 でログイン画面へ流れ、
+    /// 「異常」と読まれる（配備報告 F-03／改善計画 型1）。実際に一度
+    /// 踏んでいるので、試験で留める。
+    #[test]
+    fn both_probes_answer_without_a_session() {
+        assert!(is_open("/healthz"));
+        assert!(is_open("/readyz"));
+        // 画面は守られたまま。
+        assert!(!is_open("/"));
+    }
 
     #[test]
     fn assets_and_server_functions_pass_without_a_session() {

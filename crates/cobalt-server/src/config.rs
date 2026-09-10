@@ -20,6 +20,21 @@ const ENV_ADMIN_PASSWORD: &str = "COBALT_ADMIN_PASSWORD";
 const ENV_ADMIN_FAMILY_NAME: &str = "COBALT_ADMIN_FAMILY_NAME";
 const ENV_ADMIN_GIVEN_NAME: &str = "COBALT_ADMIN_GIVEN_NAME";
 
+/// The placeholder values shipped in the manifests and the documentation.
+///
+/// `deploy/k8s/README.md` promised that the default would not start, and it
+/// did start — the value is not empty, only meaningless (改善計画 2026-09-10
+/// P1). Checking here makes the promise true in code rather than in prose.
+const PLACEHOLDER_KEYS: [&str; 4] = ["置き換えること", "changeme", "...", "CHANGE_ME"];
+
+/// Whether this is one of the values the operator was told to replace.
+fn is_placeholder(value: &str) -> bool {
+    let trimmed = value.trim();
+    PLACEHOLDER_KEYS
+        .iter()
+        .any(|candidate| trimmed.eq_ignore_ascii_case(candidate))
+}
+
 /// Startup configuration read from the environment.
 #[derive(Debug, Clone)]
 pub struct BootConfig {
@@ -56,6 +71,15 @@ impl BootConfig {
         if encryption_key.trim().is_empty() {
             anyhow::bail!("環境変数 {ENV_ENCRYPTION_KEY} が空です");
         }
+        if is_placeholder(&encryption_key) {
+            anyhow::bail!(
+                "環境変数 {ENV_ENCRYPTION_KEY} が雛形の値のままです。\n\
+                 `deploy/k8s/secret.example.yaml` は雛形であり、そのまま配ると\n\
+                 保存済みの秘密を守れません。次で作ってください:\n\
+                 \n\
+                   kubectl create secret generic cobalt-secrets -n cobalt --from-literal={ENV_ENCRYPTION_KEY}=\"$(openssl rand -base64 32)\""
+            );
+        }
 
         Ok(Self {
             data_dir: std::env::var(ENV_DATA_DIR)
@@ -80,4 +104,32 @@ fn non_empty(name: &str) -> Option<String> {
         .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 雛形の値を弾く。**`deploy/k8s/secret.example.yaml` と対応している。**
+    ///
+    /// `deploy/k8s/README.md` は「置き換えないと起動しない」と謳っていたが、
+    /// 値が空でないだけで通っていた（改善計画 2026-09-10 P1）。文言と実装が
+    /// ずれたらここで気づけるようにする。
+    #[test]
+    fn the_shipped_placeholder_is_refused() {
+        assert!(is_placeholder("置き換えること"));
+        assert!(is_placeholder("  置き換えること  "));
+        assert!(is_placeholder("changeme"));
+        assert!(is_placeholder("CHANGEME"));
+        assert!(is_placeholder("..."));
+    }
+
+    /// 本物の鍵は通す。`openssl rand -base64 32` の形。
+    #[test]
+    fn a_real_key_passes() {
+        assert!(!is_placeholder(
+            "Zt7Qk9wX2mL4pR8vN1cH6yJ3bF5sA0dG7uT2eI4oK8w="
+        ));
+        assert!(!is_placeholder("置き換えることにした鍵"));
+    }
 }

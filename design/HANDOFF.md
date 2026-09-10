@@ -863,6 +863,37 @@
   上げるときの引っかかりになり得る。`cargo report future-incompatibilities` で見る。
 
 
+- 2026-09-10: **liveness から依存先を見てはいけない。** `/healthz` がデータベース
+  まで確かめる形にしたのは正しかったが、**それを liveness にも使っていた**。
+  DB が壊れると kubelet が Pod を落とし続け、再起動しても DB は直らない
+  （改善計画 2026-09-10 型1）。`/healthz`（何も見ない・liveness）と
+  `/readyz`（DB へ問う・readiness と startup）に分けた。
+  **「probe が足りない」と「probe が過剰」は逆向きの誤り**で、片方の直しが
+  もう片方には効かない——game-studio と magnetite-center は固定値を readiness に
+  使っており、こちらとは正反対の壊れ方をしていた。
+  `/readyz` に保守モード（復旧中）を足すことも考えたが**やめた**。復旧は画面から
+  操作するので、readiness を落とすと `replicas: 1` では管理者が画面を失う。
+- 2026-09-10: **「置き換えないと起動しない」と書いたなら、コードで保証する。**
+  `deploy/k8s/README.md` はそう謳っていたが、検証は空判定だけで、
+  雛形の `置き換えること` は**空でないので通っていた**（改善計画 2026-09-10 P1）。
+  `config.rs` の `is_placeholder` で弾き、`secret.example.yaml` と対応する
+  試験を置いた。**文言と実装がずれたら試験で気づける。**
+- 2026-09-10: **置き換える前提の値を `kustomization.yaml` の `resources` に
+  入れない。** 再適用が既存の Secret を黙って上書きし、暗号化鍵が雛形に戻る。
+  保存済みのメール接続・SSO・メディアサーバの設定は、その時点で復号できなくなる。
+  `secret.example.yaml` として置き、`resources` から外した（改善計画 型2）。
+  確かめ方は `kubectl kustomize deploy/k8s | grep -c 'kind: Secret'` が 0。
+- 2026-09-10: **`cargo` は1つずつ。** `rust-analyzer` の検査ビルドと重なると、
+  `rustc` が20個以上・`link` が1.2GB になり、31GB のメモリが枯渇して
+  `rustc-LLVM ERROR: out of memory` でビルドが落ちる。**同時にサーバも
+  `Started rocksdb kvs store` の直後で止まり、CPU を使わずに待ち続けた**
+  ——「自分の変更で壊した」と誤診しかけた。落ち着いた状態では 87秒で起動する。
+  **切り分けの順序**：起動しないと思ったら、まず `Get-Process rustc` の数を見る。
+- 2026-09-10: **確かめられなかったこと**：DB を壊した状態で `/readyz` が 503 を
+  返すこと。Windows では RocksDB がファイルを掴んでおり、稼働中に壊せない。
+  `/healthz` が DB を見ないことは**引数に状態を取らない形**でコンパイル時に
+  保証しているが、503 側は実機で誘発できていない。Linux の容器なら試せる。
+
 ## 残課題
 
 ### F-11 が前提とするメディアサーバ（2026-08-14 確定）

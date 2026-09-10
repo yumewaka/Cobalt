@@ -23,6 +23,8 @@ spec:
       # 用意されるボリュームは root 所有で来る。これが無いと RocksDB が
       # `/data` に書けない（配備報告 2026-09-09 F-08）。
       securityContext:
+        # イメージが root のままなら**起動前に弾く**（改善計画 2026-09-10 型3）。
+        runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
@@ -65,24 +67,39 @@ spec:
           # **データベースまで確かめる経路を使う。** プロセスが生きている
           # だけでは足りない——配布物の対応表が欠けていたとき、Pod は
           # `Running` のまま全要求が失敗した（配備報告 2026-09-09 F-01）。
+          # **`/healthz` と `/readyz` は役割が違う。取り違えないこと**
+          # （改善計画 2026-09-10 型1）。
+          #   /healthz — 依存先を見ない。到達すれば 200。
+          #   /readyz  — データベースへ実際に問う。落ちていれば 503。
           startupProbe:
             httpGet:
-              path: /healthz
+              # 初回は初期構築とインデックス作成が入る。**要求を回せるように
+              # なるまで**待つので、依存先を見る `/readyz` を使う。
+              path: /readyz
               port: http
-            # 初回は初期構築とインデックス作成が入る。
             periodSeconds: 5
             failureThreshold: 60
           readinessProbe:
             httpGet:
-              path: /healthz
+              # 「いま要求を回してよいか」。DB が落ちているあいだは
+              # Service から外れる。
+              path: /readyz
               port: http
             periodSeconds: 10
           livenessProbe:
             httpGet:
+              # 「プロセスを再起動すべきか」。**ここで DB を見てはいけない**
+              # ——再起動しても DB は直らず、Pod が落ち続けるだけになる。
               path: /healthz
               port: http
             periodSeconds: 30
             failureThreshold: 3
+          securityContext:
+            # 昇格させない・能力は全て落とす（改善計画 2026-09-10 型3）。
+            # 待ち受けは 3000 番なので `NET_BIND_SERVICE` は要らない。
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
           resources:
             requests:
               cpu: 250m

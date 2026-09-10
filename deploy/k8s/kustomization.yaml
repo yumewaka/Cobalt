@@ -4,9 +4,12 @@ kind: Kustomization
 # 自分の環境に直すこと。既定のままだと `default` に入る。
 namespace: cobalt
 
+# `secret.example.yaml` は**意図的に入れていない**。入れると再適用が既存の
+# Secret を上書きし、暗号化鍵がプレースホルダに戻って保存済みの設定が
+# 復号できなくなる（改善計画 2026-09-10 P1）。鍵は `kubectl create secret`
+# で直接作ること——手順は `README.md`。
 resources:
   - pvc.yaml
-  - secret.yaml
   - deployment.yaml
   - service.yaml
   - ingress.yaml
