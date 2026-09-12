@@ -32,6 +32,13 @@ pub enum PickerScope {
     /// Confined to the named organizations — the case for adding to one
     /// particular organization, or to one person's own organizations.
     Organizations(Vec<String>),
+    /// 組織へメンバーを足す場面（S-03）。**部署はその組織のものだけ、ユーザは
+    /// 探す人が見える範囲すべて**から選ぶ。
+    ///
+    /// 両方をその組織に閉じると、まだ所属していない人が候補に出ず、追加が
+    /// できない——実機でそうなった（不具合報告 2026-09-12）。越境（組織IDの
+    /// 明示指定）は許さない（`design/screen_search.md` §7）。
+    AddingTo(String),
 }
 
 /// The picker, shown as a modal over the calling screen.
@@ -66,8 +73,13 @@ pub fn MemberPicker(
 
     let allow_cross = matches!(scope, PickerScope::Own { allow_cross: true });
     let scope_ids = StoredValue::new(match &scope {
-        PickerScope::Own { .. } => Vec::new(),
+        PickerScope::Own { .. } | PickerScope::AddingTo(_) => Vec::new(),
         PickerScope::Organizations(ids) => ids.clone(),
+    });
+    // 部署だけを閉じ込める組織（`AddingTo` のときだけ）。
+    let department_scope = StoredValue::new(match &scope {
+        PickerScope::AddingTo(id) => vec![id.clone()],
+        PickerScope::Own { .. } | PickerScope::Organizations(_) => Vec::new(),
     });
     let offered_kinds = StoredValue::new(kinds);
 
@@ -109,7 +121,14 @@ pub fn MemberPicker(
                 .map(|kind| kind.as_str())
                 .collect::<Vec<_>>()
                 .join(",");
-            search_members(query, kinds, scope_ids.get_value().join(","), cross).await
+            search_members(
+                query,
+                kinds,
+                scope_ids.get_value().join(","),
+                cross,
+                department_scope.get_value().join(","),
+            )
+            .await
         },
     );
 

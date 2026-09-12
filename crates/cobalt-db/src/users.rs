@@ -36,8 +36,11 @@ impl Db {
     pub async fn find_user_by_email(&self, email: &str) -> DbResult<Option<User>> {
         let rows: Vec<serde_json::Value> = self
             .inner
+            // **既に大文字で入っている行にも当てる。** 保存側を小文字に
+            // 畳んだのは今回からで、それ以前に作られた利用者は大文字のまま
+            // 残っている（不具合報告 2026-09-12）。
             .query(format!(
-                "SELECT {SELECT_ID} FROM user WHERE email = $email LIMIT 1"
+                "SELECT {SELECT_ID} FROM user WHERE string::lowercase(email) = $email LIMIT 1"
             ))
             .bind(("email", email.trim().to_lowercase()))
             .await?

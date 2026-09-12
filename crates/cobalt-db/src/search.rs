@@ -30,6 +30,14 @@ pub struct SearchRequest {
     /// One further organization, named outright, searched with the reduced
     /// projection.
     pub cross_organization: Option<OrganizationId>,
+    /// Organizations whose departments may appear. Empty means the same as
+    /// [`Self::organizations`].
+    ///
+    /// 組織へメンバーを足す場面（S-03）のためにある。**部署はその組織のもの
+    /// だけを出しつつ、ユーザは探す人が見える範囲すべてから選べる**ように
+    /// する。両方をその組織に閉じると、まだ所属していない人が候補に出ず、
+    /// 追加そのものが成立しない（不具合報告 2026-09-12）。
+    pub department_organizations: Vec<OrganizationId>,
 }
 
 /// One thing found.
@@ -167,7 +175,9 @@ impl Db {
             });
         }
 
-        if request.kinds.contains(&PrincipalKind::Department) {
+        let departments_here = request.department_organizations.is_empty()
+            || request.department_organizations.contains(organization);
+        if request.kinds.contains(&PrincipalKind::Department) && departments_here {
             for department in departments
                 .iter()
                 .filter(|candidate| candidate.organization == *organization)

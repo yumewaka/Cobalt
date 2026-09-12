@@ -11,6 +11,66 @@ use leptos::prelude::*;
 
 use crate::server_fns::auth::get_current_user;
 
+/// 選択画面（S-05）を**画面の一番外側で1つだけ**描くための置き場所。
+///
+/// **`<Suspense>` の内側に選択画面を置いてはいけない。** 選択画面は自分で
+/// 検索の資源を持つので、打鍵のたびに囲いが「まだ揃っていない」に戻り、
+/// **囲いの中身がまるごと作り直される**。モーダルごと DOM から外れるため
+/// 入力の焦点が `body` に落ち、そこで Backspace を押すとブラウザの「戻る」
+/// が働いて別の画面へ飛ぶ——実機でそうなった（不具合報告 2026-09-12。
+/// 同じ型の話が `design/HANDOFF.md` の確定事項 2026-08-27 にもある）。
+///
+/// 呼ぶ側は [`PickerSlot::ask`] で頼み、描くのはページの根に任せる。
+#[derive(Clone, Copy)]
+pub struct PickerSlot(pub RwSignal<Option<PickerAsk>>);
+
+/// 誰を選ばせたいか。
+#[derive(Clone)]
+pub struct PickerAsk {
+    pub title: String,
+    pub kinds: Vec<crate::server_fns::views::PrincipalKind>,
+    pub scope: crate::components::PickerScope,
+    pub on_confirm: Callback<Vec<crate::components::Selection>>,
+}
+
+impl PickerSlot {
+    /// 選択画面を開く。
+    pub fn ask(self, ask: PickerAsk) {
+        self.0.set(Some(ask));
+    }
+
+    /// 閉じる。
+    pub fn close(self) {
+        self.0.set(None);
+    }
+}
+
+/// ページの根に置く選択画面。**`<Suspense>` の外**で呼ぶこと。
+#[component]
+pub fn PickerOutlet(picker: PickerSlot) -> impl IntoView {
+    view! {
+        {move || {
+            picker
+                .0
+                .get()
+                .map(|ask| {
+                    view! {
+                        <crate::components::MemberPicker
+                            title=ask.title
+                            kinds=ask.kinds
+                            scope=ask.scope
+                            on_cancel=Callback::new(move |()| picker.close())
+                            on_confirm=Callback::new(move |picked| {
+                                picker.close();
+                                ask.on_confirm.run(picked);
+                            })
+                        />
+                    }
+                })
+        }}
+    }
+}
+
 /// Which branches of the S-03 tree are open.
 ///
 /// Provided at the application root rather than by the screen, so the shape a

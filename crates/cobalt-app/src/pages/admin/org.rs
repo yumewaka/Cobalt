@@ -7,10 +7,11 @@
 use leptos::prelude::*;
 
 use crate::components::{
-    ConfirmDialog, EmptyState, ErrorState, ListSkeleton, MemberPicker, PickerScope, Selection,
-    Toasts,
+    ConfirmDialog, EmptyState, ErrorState, ListSkeleton, PickerScope, Selection, Toasts,
 };
-use crate::pages::admin::{readable, use_expanded_nodes, AdminTabs};
+use crate::pages::admin::{
+    readable, use_expanded_nodes, AdminTabs, PickerAsk, PickerOutlet, PickerSlot,
+};
 use crate::server_fns::org::{
     add_department_grant, attach_department, create_department, create_organization,
     get_department_detail, get_org_tree, get_organization_detail, remove_grant,
@@ -42,6 +43,10 @@ enum Pane {
 /// S-03.
 #[component]
 pub fn OrgAdminPage() -> impl IntoView {
+    // 選択画面は**この階層で描く**。`<Suspense>` の内側に置くと、検索の
+    // たびに囲いごと作り直されてモーダルが外れる（不具合報告 2026-09-12）。
+    let picker = PickerSlot(RwSignal::new(None));
+    provide_context(picker);
     let pane = RwSignal::new(Pane::Empty);
     let filter = RwSignal::new(String::new());
     // Bumped after every change so the tree and the detail refetch together.
@@ -138,6 +143,11 @@ pub fn OrgAdminPage() -> impl IntoView {
                 }
             }}
         </main>
+
+        // **`<Suspense>` の外**で描く。中に置くと、検索のたびに囲いごと
+        // 作り直されてモーダルが DOM から外れ、入力の焦点が飛ぶ
+        //（不具合報告 2026-09-12）。
+        <PickerOutlet picker=picker />
     }
 }
 
@@ -855,7 +865,7 @@ fn MemberSection(
     revision: RwSignal<u32>,
 ) -> impl IntoView {
     let toasts = expect_context::<Toasts>();
-    let adding = RwSignal::new(false);
+    let picker = expect_context::<PickerSlot>();
     let no_members = members.is_empty();
     let stored_organization = StoredValue::new(organization.clone());
     let stored_department = StoredValue::new(department.clone().unwrap_or_default());
@@ -865,7 +875,6 @@ fn MemberSection(
     let add = move |picked: Vec<Selection>| {
         let organization = stored_organization.get_value();
         let department = stored_department.get_value();
-        adding.set(false);
         leptos::task::spawn_local(async move {
             let mut failures = Vec::new();
             for selection in picked {
@@ -911,7 +920,20 @@ fn MemberSection(
                 "メンバー"
             </h2>
             <Show when=move || can_manage>
-                <button class="btn btn-secondary" on:click=move |_| adding.set(true)>
+                <button
+                    class="btn btn-secondary"
+                    on:click=move |_| {
+                        picker
+                            .ask(PickerAsk {
+                                title: "メンバーを選択".to_string(),
+                                kinds: vec![PrincipalKind::User, PrincipalKind::Department],
+                                // 部署はこの組織のものだけ、ユーザは見える範囲すべて
+                                // から。越境不可（`design/screen_search.md` §7）。
+                                scope: PickerScope::AddingTo(stored_organization.get_value()),
+                                on_confirm: Callback::new(move |picked| add(picked)),
+                            })
+                    }
+                >
                     "＋ 追加"
                 </button>
             </Show>
@@ -974,17 +996,6 @@ fn MemberSection(
                 .collect_view()}
         </ul>
 
-        // メンバー検索（S-05）。この組織の中だけを探す — 越境不可
-        // （screen_search.md §7）。
-        <Show when=move || adding.get()>
-            <MemberPicker
-                title="メンバーを選択"
-                kinds=vec![PrincipalKind::User, PrincipalKind::Department]
-                scope=PickerScope::Organizations(vec![stored_organization.get_value()])
-                on_cancel=Callback::new(move |()| adding.set(false))
-                on_confirm=Callback::new(move |picked: Vec<Selection>| add(picked))
-            />
-        </Show>
     }
 }
 
@@ -1005,7 +1016,7 @@ pub fn GrantSection(
     revision: RwSignal<u32>,
 ) -> impl IntoView {
     let toasts = expect_context::<Toasts>();
-    let adding = RwSignal::new(false);
+    let picker = expect_context::<PickerSlot>();
     let include_descendants = RwSignal::new(true);
     let no_grants = grants.is_empty();
     let stored_holder_department = StoredValue::new(holder_department.clone());
@@ -1016,7 +1027,6 @@ pub fn GrantSection(
         let holder_department = stored_holder_department.get_value();
         let holder_user = stored_holder_user.get_value();
         let descendants = include_descendants.get_untracked();
-        adding.set(false);
         leptos::task::spawn_local(async move {
             let mut failures = Vec::new();
             for selection in picked {
@@ -1058,7 +1068,20 @@ pub fn GrantSection(
                 {title}
             </h2>
             <Show when=move || can_manage>
-                <button class="btn btn-secondary" on:click=move |_| adding.set(true)>
+                <button
+                    class="btn btn-secondary"
+                    on:click=move |_| {
+                        picker
+                            .ask(PickerAsk {
+                                title: "管理権限の対象部署を選択".to_string(),
+                                kinds: vec![PrincipalKind::Department],
+                                scope: PickerScope::Organizations(
+                                    stored_organizations.get_value(),
+                                ),
+                                on_confirm: Callback::new(move |picked| add(picked)),
+                            })
+                    }
+                >
                     "＋ 追加"
                 </button>
             </Show>
@@ -1121,15 +1144,6 @@ pub fn GrantSection(
             </label>
         </Show>
 
-        <Show when=move || adding.get()>
-            <MemberPicker
-                title="管理権限の対象部署を選択"
-                kinds=vec![PrincipalKind::Department]
-                scope=PickerScope::Organizations(stored_organizations.get_value())
-                on_cancel=Callback::new(move |()| adding.set(false))
-                on_confirm=Callback::new(move |picked: Vec<Selection>| add(picked))
-            />
-        </Show>
     }
 }
 

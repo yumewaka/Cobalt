@@ -116,7 +116,11 @@ pub fn validate_email(field: &str, value: &str) -> CoreResult<String> {
     if domain.ends_with('.') || domain.contains("..") {
         return Err(invalid());
     }
-    Ok(trimmed.to_string())
+    // **小文字に畳んで返す。** 探すときは小文字にしてから突き合わせるので、
+    // 大文字のまま保存すると本人のメールアドレスで一致しなくなる——初期管理者は
+    // 環境変数から小文字で入るのに、画面から作った利用者はメールでログイン
+    // できない、という食い違いが実機で出た（不具合報告 2026-09-12）。
+    Ok(trimmed.to_lowercase())
 }
 
 /// Validate an optional mail address: absent or empty passes.
@@ -308,6 +312,24 @@ mod tests {
         assert!(validate_email("email", "@example.jp").is_err());
         assert!(validate_email("email", "sa to@example.jp").is_err());
         assert!(validate_email("email", "sato@example..jp").is_err());
+    }
+
+    /// **小文字に畳んで保存する。**
+    ///
+    /// 探すときは小文字にしてから突き合わせるので、大文字のまま保存すると
+    /// 本人のメールアドレスで一致しなくなる。画面から作った利用者が
+    /// メールでログインできず、ユーザIDでしか入れなかった
+    ///（不具合報告 2026-09-12）。
+    #[test]
+    fn mail_addresses_are_folded_to_lowercase() {
+        assert_eq!(
+            validate_email("email", "  Yamada.Taro@Cobalt.Test  ").unwrap(),
+            "yamada.taro@cobalt.test"
+        );
+        assert_eq!(
+            validate_optional_email("email", Some("SATO@EXAMPLE.JP")).unwrap(),
+            Some("sato@example.jp".to_string())
+        );
     }
 
     #[test]

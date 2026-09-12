@@ -31,6 +31,7 @@ pub async fn search_members(
     kinds: String,
     organization_ids: String,
     cross_organization_id: String,
+    department_organization_ids: String,
 ) -> Result<SearchResults, ServerFnError> {
     use crate::server_fns::guard::{require_context, state};
     use crate::server_fns::support::{parse_id, split_list, to_domain_error, to_server_error};
@@ -59,6 +60,10 @@ pub async fn search_members(
     for raw in split_list(&organization_ids) {
         organizations.push(parse_id(&raw, OrganizationId::parse)?);
     }
+    let mut department_organizations = Vec::new();
+    for raw in split_list(&department_organization_ids) {
+        department_organizations.push(parse_id(&raw, OrganizationId::parse)?);
+    }
 
     // A malformed identifier is reported as a format problem; a well-formed
     // one that names nothing is reported as absent, and in neither case is
@@ -84,6 +89,7 @@ pub async fn search_members(
                 kinds,
                 organizations,
                 cross_organization,
+                department_organizations,
             },
         )
         .await

@@ -110,6 +110,7 @@ fn request(needle: &str) -> SearchRequest {
         ],
         organizations: Vec::new(),
         cross_organization: None,
+        department_organizations: Vec::new(),
     }
 }
 
@@ -428,4 +429,66 @@ async fn a_confined_search_ignores_organizations_out_of_reach() {
         .await
         .expect("search");
     assert!(outcome.groups.is_empty());
+}
+
+/// 組織へメンバーを足す場面（S-03）の候補。
+///
+/// **ユーザはまだその組織にいない人も候補に出す。** 同じ組織の中だけを
+/// 探すと、既に所属している人しか出ず、追加そのものが成立しない——実機で
+/// そうなった（不具合報告 2026-09-12）。
+///
+/// **部署は当該組織のものだけ。** 他の組織の部署を足せてしまってはいけない。
+#[tokio::test]
+async fn adding_to_an_organization_offers_outsiders_but_only_its_own_departments() {
+    let (_dir, db) = temp_db().await;
+    let admin_org = organization(&db, "管理者組織").await;
+    let sales = organization(&db, "営業部門").await;
+    let sales_department = department(&db, &sales.id, "第一営業課", None).await;
+    user(
+        &db,
+        "山田",
+        "太郎",
+        "yamada@sales.jp",
+        None,
+        &sales.id,
+        None,
+    )
+    .await;
+    let insider = user(
+        &db,
+        "山田",
+        "花子",
+        "yamada@admin.jp",
+        None,
+        &admin_org.id,
+        None,
+    )
+    .await;
+
+    // 探す人は両方の組織を見られる（「管理者」組織の一員に相当）。
+    let mut context = AuthContext::new(insider.id.clone());
+    context.organizations.insert(admin_org.id.clone());
+    context.organizations.insert(sales.id.clone());
+
+    // 部署だけを当該組織へ閉じ込める。
+    let mut ask = request("山田");
+    ask.department_organizations = vec![admin_org.id.clone()];
+    let outcome = db.search_principals(&context, &ask).await.expect("search");
+
+    let found: Vec<&str> = outcome.groups.iter().flat_map(names).collect();
+    assert!(
+        found.contains(&"山田 太郎"),
+        "まだ所属していない人が候補に出ること: {found:?}"
+    );
+    assert!(found.contains(&"山田 花子"), "既に居る人も出る: {found:?}");
+
+    // 他組織の部署は出ない。
+    let mut ask = request("第一営業課");
+    ask.department_organizations = vec![admin_org.id];
+    let outcome = db.search_principals(&context, &ask).await.expect("search");
+    let found: Vec<&str> = outcome.groups.iter().flat_map(names).collect();
+    assert!(
+        !found.contains(&sales_department.name.as_str()),
+        "他組織の部署は候補に出さない: {found:?}"
+    );
 }

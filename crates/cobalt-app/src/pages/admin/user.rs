@@ -7,11 +7,10 @@
 use leptos::prelude::*;
 
 use crate::components::{
-    ConfirmDialog, EmptyState, ErrorState, ListSkeleton, MemberPicker, Modal, PickerScope,
-    Selection, Toasts,
+    ConfirmDialog, EmptyState, ErrorState, ListSkeleton, Modal, PickerScope, Selection, Toasts,
 };
 use crate::pages::admin::org::GrantSection;
-use crate::pages::admin::{readable, AdminTabs};
+use crate::pages::admin::{readable, AdminTabs, PickerAsk, PickerOutlet, PickerSlot};
 use crate::server_fns::org::{list_department_options, list_managed_organizations};
 use crate::server_fns::users::{
     add_affiliation, get_user_detail, list_users, register_user, reissue_password,
@@ -30,6 +29,10 @@ enum Pane {
 /// S-04.
 #[component]
 pub fn UserAdminPage() -> impl IntoView {
+    // 選択画面は**この階層で描く**。`<Suspense>` の内側に置くと、検索の
+    // たびに囲いごと作り直されてモーダルが外れる（不具合報告 2026-09-12）。
+    let picker = PickerSlot(RwSignal::new(None));
+    provide_context(picker);
     let organizations = Resource::new(|| (), |()| list_managed_organizations());
     let organization = RwSignal::new(String::new());
     let filter = RwSignal::new(String::new());
@@ -205,6 +208,8 @@ pub fn UserAdminPage() -> impl IntoView {
         <Show when=move || issued.get().is_some()>
             <TemporaryPasswordDialog issued=issued />
         </Show>
+
+        <PickerOutlet picker=picker />
     }
 }
 
@@ -641,7 +646,7 @@ fn AffiliationSection(
     revision: RwSignal<u32>,
 ) -> impl IntoView {
     let toasts = expect_context::<Toasts>();
-    let adding = RwSignal::new(false);
+    let picker = expect_context::<PickerSlot>();
     let stored_user = StoredValue::new(user_id.clone());
 
     // The picker offers organizations and departments; picking a department
@@ -649,7 +654,6 @@ fn AffiliationSection(
     // (`design/screen_search.md` §7).
     let add = move |picked: Vec<Selection>| {
         let user_id = stored_user.get_value();
-        adding.set(false);
         leptos::task::spawn_local(async move {
             let mut failures = Vec::new();
             for selection in picked {
@@ -691,7 +695,21 @@ fn AffiliationSection(
                 "所属"
             </h2>
             <Show when=move || can_manage>
-                <button class="btn btn-secondary" on:click=move |_| adding.set(true)>
+                <button
+                    class="btn btn-secondary"
+                    on:click=move |_| {
+                        picker
+                            .ask(PickerAsk {
+                                title: "所属先を選択".to_string(),
+                                kinds: vec![
+                                    PrincipalKind::Organization,
+                                    PrincipalKind::Department,
+                                ],
+                                scope: PickerScope::Own { allow_cross: false },
+                                on_confirm: Callback::new(move |picked| add(picked)),
+                            })
+                    }
+                >
                     "＋ 追加"
                 </button>
             </Show>
@@ -734,15 +752,6 @@ fn AffiliationSection(
                 .collect_view()}
         </ul>
 
-        <Show when=move || adding.get()>
-            <MemberPicker
-                title="所属先を選択"
-                kinds=vec![PrincipalKind::Organization, PrincipalKind::Department]
-                scope=PickerScope::Own { allow_cross: false }
-                on_cancel=Callback::new(move |()| adding.set(false))
-                on_confirm=Callback::new(move |picked: Vec<Selection>| add(picked))
-            />
-        </Show>
     }
 }
 
@@ -761,6 +770,11 @@ fn RegisterUserForm(
     let extra_info = RwSignal::new(String::new());
     let department = RwSignal::new(String::new());
     let error = RwSignal::new(Option::<String>::None);
+
+    // 所属組織は**選ばせる**。以前は一覧の絞り込みに使っている組織を黙って
+    // 使っており、既定のまま「管理者」組織に入ってしまっていた
+    //（不具合報告 2026-09-12）。
+    let organizations = Resource::new(|| (), |()| list_managed_organizations());
 
     let departments = Resource::new(
         move || organization.get(),
@@ -870,6 +884,44 @@ fn RegisterUserForm(
                 prop:value=move || extra_info.get()
                 on:input=move |event| extra_info.set(event_target_value(&event))
             />
+        </div>
+        <div class="field">
+            <label class="field-label field-required" for="new-user-org">
+                "所属組織"
+            </label>
+            <Suspense fallback=|| view! { <ListSkeleton rows=1 /> }>
+                {move || organizations.get().map(|__loaded| {
+                    let options = __loaded.unwrap_or_default();
+                    view! {
+                        <select
+                            id="new-user-org"
+                            class="input"
+                            on:change=move |event| {
+                                organization.set(event_target_value(&event));
+                                // 組織が変われば部署は選び直し。前の組織の
+                                // 部署を送ると「所属組織に含まれない部署」で
+                                // 弾かれる。
+                                department.set(String::new());
+                            }
+                        >
+                            {options
+                                .into_iter()
+                                .map(|option| {
+                                    let id = option.id.clone();
+                                    view! {
+                                        <option
+                                            value=option.id
+                                            selected=move || organization.get() == id
+                                        >
+                                            {option.name}
+                                        </option>
+                                    }
+                                })
+                                .collect_view()}
+                        </select>
+                    }
+                })}
+            </Suspense>
         </div>
         <div class="field">
             <label class="field-label" for="new-user-dept">
