@@ -33,11 +33,12 @@ pub enum PickerScope {
     /// particular organization, or to one person's own organizations.
     Organizations(Vec<String>),
     /// 組織へメンバーを足す場面（S-03）。**部署はその組織のものだけ、ユーザは
-    /// 探す人が見える範囲すべて**から選ぶ。
+    /// 全組織から**選ぶ。
     ///
     /// 両方をその組織に閉じると、まだ所属していない人が候補に出ず、追加が
-    /// できない——実機でそうなった（不具合報告 2026-09-12）。越境（組織IDの
-    /// 明示指定）は許さない（`design/screen_search.md` §7）。
+    /// できない——実機でそうなった（不具合報告 2026-09-12）。全組織まで
+    /// 広げるのは、その組織を管理できる人だけ。**判断はサーバがする**
+    /// （要望 2026-09-13）。組織IDを明示する越境欄は出さない。
     AddingTo(String),
 }
 
@@ -76,10 +77,12 @@ pub fn MemberPicker(
         PickerScope::Own { .. } | PickerScope::AddingTo(_) => Vec::new(),
         PickerScope::Organizations(ids) => ids.clone(),
     });
-    // 部署だけを閉じ込める組織（`AddingTo` のときだけ）。
-    let department_scope = StoredValue::new(match &scope {
-        PickerScope::AddingTo(id) => vec![id.clone()],
-        PickerScope::Own { .. } | PickerScope::Organizations(_) => Vec::new(),
+    // メンバーを足そうとしている組織（`AddingTo` のときだけ）。
+    // 部署をここに閉じ込め、権限があればユーザは全組織へ広げる——
+    // 広げてよいかはサーバが決める。
+    let adding_to = StoredValue::new(match &scope {
+        PickerScope::AddingTo(id) => id.clone(),
+        PickerScope::Own { .. } | PickerScope::Organizations(_) => String::new(),
     });
     let offered_kinds = StoredValue::new(kinds);
 
@@ -126,7 +129,7 @@ pub fn MemberPicker(
                 kinds,
                 scope_ids.get_value().join(","),
                 cross,
-                department_scope.get_value().join(","),
+                adding_to.get_value(),
             )
             .await
         },

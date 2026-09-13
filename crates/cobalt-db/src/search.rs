@@ -34,10 +34,16 @@ pub struct SearchRequest {
     /// [`Self::organizations`].
     ///
     /// 組織へメンバーを足す場面（S-03）のためにある。**部署はその組織のもの
-    /// だけを出しつつ、ユーザは探す人が見える範囲すべてから選べる**ように
-    /// する。両方をその組織に閉じると、まだ所属していない人が候補に出ず、
-    /// 追加そのものが成立しない（不具合報告 2026-09-12）。
+    /// だけを出しつつ、ユーザは別組織からも選べる**ようにする。両方をその
+    /// 組織に閉じると、まだ所属していない人が候補に出ず、追加そのものが
+    /// 成立しない（不具合報告 2026-09-12）。
     pub department_organizations: Vec<OrganizationId>,
+    /// Search every organization, not only the ones the searcher may see.
+    ///
+    /// **呼ぶ側が権限を確かめてから立てること。** 組織のメンバーを足し引き
+    /// する管理者だけが使う（要望 2026-09-13）。通常の検索は自組織に閉じる
+    /// という原則（`design/screen_search.md` §7）の、ただ一つの例外である。
+    pub all_organizations: bool,
 }
 
 /// One thing found.
@@ -94,7 +100,15 @@ impl Db {
         // belongs to (`design/08_authz.md` §3.3), so the tenant boundary of
         // §10 holds. A member of the 「管理者」 organization sees all, which is
         // the single exception §2.1 grants.
-        let mut scope: Vec<OrganizationId> = if request.organizations.is_empty() {
+        let mut scope: Vec<OrganizationId> = if request.all_organizations {
+            // 組織のメンバーを足し引きする管理者だけがここに来る。権限は
+            // 呼ぶ側（`search_members`）が確かめている。
+            self.list_organizations(false)
+                .await?
+                .into_iter()
+                .map(|organization| organization.id)
+                .collect()
+        } else if request.organizations.is_empty() {
             self.list_organizations(false)
                 .await?
                 .into_iter()

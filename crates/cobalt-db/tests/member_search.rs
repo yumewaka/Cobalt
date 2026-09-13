@@ -111,6 +111,7 @@ fn request(needle: &str) -> SearchRequest {
         organizations: Vec::new(),
         cross_organization: None,
         department_organizations: Vec::new(),
+        all_organizations: false,
     }
 }
 
@@ -433,16 +434,18 @@ async fn a_confined_search_ignores_organizations_out_of_reach() {
 
 /// 組織へメンバーを足す場面（S-03）の候補。
 ///
-/// **ユーザはまだその組織にいない人も候補に出す。** 同じ組織の中だけを
-/// 探すと、既に所属している人しか出ず、追加そのものが成立しない——実機で
-/// そうなった（不具合報告 2026-09-12）。
+/// **ユーザは全組織から選べる。** 同じ組織の中だけを探すと、既に所属して
+/// いる人しか出ず、追加そのものが成立しない——実機でそうなった
+///（不具合報告 2026-09-12）。見える範囲に閉じても、他組織の人を足せない
+/// ままなので、管理者には全組織を許す（要望 2026-09-13）。
 ///
 /// **部署は当該組織のものだけ。** 他の組織の部署を足せてしまってはいけない。
 #[tokio::test]
-async fn adding_to_an_organization_offers_outsiders_but_only_its_own_departments() {
+async fn adding_to_an_organization_offers_everyone_but_only_its_own_departments() {
     let (_dir, db) = temp_db().await;
     let admin_org = organization(&db, "管理者組織").await;
     let sales = organization(&db, "営業部門").await;
+    let far = organization(&db, "遠い会社").await;
     let sales_department = department(&db, &sales.id, "第一営業課", None).await;
     user(
         &db,
@@ -454,6 +457,7 @@ async fn adding_to_an_organization_offers_outsiders_but_only_its_own_departments
         None,
     )
     .await;
+    user(&db, "山田", "次郎", "yamada@far.jp", None, &far.id, None).await;
     let insider = user(
         &db,
         "山田",
@@ -465,30 +469,64 @@ async fn adding_to_an_organization_offers_outsiders_but_only_its_own_departments
     )
     .await;
 
-    // 探す人は両方の組織を見られる（「管理者」組織の一員に相当）。
+    // 「管理者組織」しか見えないが、そこの管理権限は持っている人。
     let mut context = AuthContext::new(insider.id.clone());
     context.organizations.insert(admin_org.id.clone());
-    context.organizations.insert(sales.id.clone());
+    context.admin_organizations.insert(admin_org.id.clone());
 
-    // 部署だけを当該組織へ閉じ込める。
     let mut ask = request("山田");
     ask.department_organizations = vec![admin_org.id.clone()];
+    ask.all_organizations = true;
     let outcome = db.search_principals(&context, &ask).await.expect("search");
-
     let found: Vec<&str> = outcome.groups.iter().flat_map(names).collect();
+    assert!(found.contains(&"山田 太郎"), "別組織の人が出る: {found:?}");
     assert!(
-        found.contains(&"山田 太郎"),
-        "まだ所属していない人が候補に出ること: {found:?}"
+        found.contains(&"山田 次郎"),
+        "遠い組織の人も出る: {found:?}"
     );
     assert!(found.contains(&"山田 花子"), "既に居る人も出る: {found:?}");
 
     // 他組織の部署は出ない。
     let mut ask = request("第一営業課");
     ask.department_organizations = vec![admin_org.id];
+    ask.all_organizations = true;
     let outcome = db.search_principals(&context, &ask).await.expect("search");
     let found: Vec<&str> = outcome.groups.iter().flat_map(names).collect();
     assert!(
         !found.contains(&sales_department.name.as_str()),
         "他組織の部署は候補に出さない: {found:?}"
     );
+}
+
+/// 全組織の検索は**権限のある管理者だけ**。
+///
+/// 画面が組織を名乗っただけでは広がらないことを、サーバ関数の判定
+///（`can_register_user`）と同じ形で確かめる。ここは素の検索が自組織に
+/// 閉じたままであることの担保。
+#[tokio::test]
+async fn without_the_wider_flag_the_search_stays_inside_what_is_visible() {
+    let (_dir, db) = temp_db().await;
+    let ours = organization(&db, "やまと商事").await;
+    let theirs = organization(&db, "むさし物産").await;
+    let ours_member = user(&db, "山田", "花子", "yamada@ours.jp", None, &ours.id, None).await;
+    user(
+        &db,
+        "山田",
+        "太郎",
+        "yamada@theirs.jp",
+        None,
+        &theirs.id,
+        None,
+    )
+    .await;
+
+    let context = context_in(&ours_member.id, &ours.id);
+    let mut ask = request("山田");
+    ask.department_organizations = vec![ours.id.clone()];
+    // 権限が無ければサーバはここを立てない。
+    ask.all_organizations = false;
+    let outcome = db.search_principals(&context, &ask).await.expect("search");
+
+    let found: Vec<&str> = outcome.groups.iter().flat_map(names).collect();
+    assert_eq!(found, vec!["山田 花子"], "自組織に閉じたまま: {found:?}");
 }

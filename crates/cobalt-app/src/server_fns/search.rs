@@ -31,7 +31,9 @@ pub async fn search_members(
     kinds: String,
     organization_ids: String,
     cross_organization_id: String,
-    department_organization_ids: String,
+    /// 組織のメンバーを足し引きする画面（S-03）が、その組織を名乗る。
+    /// 名乗った相手を管理できる人にだけ、全組織の検索を許す。
+    adding_to_organization_id: String,
 ) -> Result<SearchResults, ServerFnError> {
     use crate::server_fns::guard::{require_context, state};
     use crate::server_fns::support::{parse_id, split_list, to_domain_error, to_server_error};
@@ -60,9 +62,20 @@ pub async fn search_members(
     for raw in split_list(&organization_ids) {
         organizations.push(parse_id(&raw, OrganizationId::parse)?);
     }
+    // 組織のメンバー管理からの求めか。**権限はここで確かめる**——画面が
+    // 名乗っただけで検索範囲が広がってはいけない（要望 2026-09-13）。
+    let adding_to = match adding_to_organization_id.trim() {
+        "" => None,
+        raw => Some(parse_id(raw, OrganizationId::parse)?),
+    };
     let mut department_organizations = Vec::new();
-    for raw in split_list(&department_organization_ids) {
-        department_organizations.push(parse_id(&raw, OrganizationId::parse)?);
+    let mut all_organizations = false;
+    if let Some(organization) = &adding_to {
+        // 部署はその組織のものだけ。他の組織の部署は足せない。
+        department_organizations.push(organization.clone());
+        // ユーザは全組織から。管理者がメンバーを足すのに、相手が既に
+        // 見える範囲にいる必要はない。
+        all_organizations = cobalt_core::authz::can_register_user(&context, organization);
     }
 
     // A malformed identifier is reported as a format problem; a well-formed
@@ -90,6 +103,7 @@ pub async fn search_members(
                 organizations,
                 cross_organization,
                 department_organizations,
+                all_organizations,
             },
         )
         .await
