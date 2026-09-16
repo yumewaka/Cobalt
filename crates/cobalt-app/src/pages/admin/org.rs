@@ -930,7 +930,7 @@ fn MemberSection(
                                 // 部署はこの組織のものだけ、ユーザは見える範囲すべて
                                 // から。越境不可（`design/screen_search.md` §7）。
                                 scope: PickerScope::AddingTo(stored_organization.get_value()),
-                                on_confirm: Callback::new(move |picked| add(picked)),
+                                on_confirm: Callback::new(add),
                             })
                     }
                 >
@@ -1078,7 +1078,7 @@ pub fn GrantSection(
                                 scope: PickerScope::Organizations(
                                     stored_organizations.get_value(),
                                 ),
-                                on_confirm: Callback::new(move |picked| add(picked)),
+                                on_confirm: Callback::new(add),
                             })
                     }
                 >

@@ -1,0 +1,86 @@
+# cobalt の CI/CD。push → ビルド → 検査 → 配備。
+#
+# 手順と前提は `deploy/CI.md` に書いてある。**Runner は Docker executor で、
+# ホストの docker.sock を渡す前提**——BuildKit のキャッシュがホストに残るので、
+# 2回目以降のビルドが数分で終わる。dind にすると毎回まっさらになり、Rust の
+# 全組み直しで30分を超える。
+
+stages:
+  - build
+  - test
+  - deploy
+
+variables:
+  DOCKER_BUILDKIT: "1"
+  # 版まで固定する。`latest` は「いつの何か」が残らない。
+  IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+  # クラスタの版に合わせること。
+  KUBECTL_IMAGE: registry.k8s.io/kubectl:v1.31.1
+
+# ------------------------------------------------------------------
+# 1. ビルド
+# ------------------------------------------------------------------
+# 実行段まで組んでレジストリへ push する。検査はこの後の段で行うので、
+# ここで push した版が配備されるとは限らない——配備は `deploy` だけが行う。
+build:
+  stage: build
+  image: docker:27-cli
+  before_script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+  script:
+    - docker build --target runtime -t "$CI_REGISTRY_IMAGE:$IMAGE_TAG" .
+    - docker push "$CI_REGISTRY_IMAGE:$IMAGE_TAG"
+    # 配布物の対応表が入っているか、ここで見ておく。無いまま配ると Pod は
+    # Running のまま全要求が落ちる（配備報告 2026-09-09 F-01）。起動時にも
+    # 確かめて止まるが、**配る前に気づけるほうがよい**。
+    - docker run --rm --entrypoint sh "$CI_REGISTRY_IMAGE:$IMAGE_TAG" -c 'test -f /app/hash.txt'
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+
+# ------------------------------------------------------------------
+# 2. 検査
+# ------------------------------------------------------------------
+# Dockerfile の `test` 段を組むことで走る。ビルド段のキャッシュを共有するので
+# 依存は組み直さない。fmt・clippy・テストのいずれかが落ちればここで止まる。
+test:
+  stage: test
+  image: docker:27-cli
+  script:
+    - docker build --target test -t "cobalt-test:$IMAGE_TAG" .
+  after_script:
+    - docker image rm "cobalt-test:$IMAGE_TAG" || true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+
+# ------------------------------------------------------------------
+# 3. 配備
+# ------------------------------------------------------------------
+# main への push のときだけ。`KUBECONFIG` は「ファイル」型の CI/CD 変数として
+# 登録しておく（kubectl がそのまま拾う）。
+deploy:
+  stage: deploy
+  image: $KUBECTL_IMAGE
+  environment:
+    name: production
+    url: https://cobalt.example.jp
+  script:
+    # `kustomization.yaml` の取得元と版を、いま組んだイメージに差し替える。
+    - |
+      sed -i \
+        -e "s|^\( *newName:\).*|\1 $CI_REGISTRY_IMAGE|" \
+        -e "s|^\( *newTag:\).*|\1 \"$IMAGE_TAG\"|" \
+        deploy/k8s/kustomization.yaml
+    - kubectl kustomize deploy/k8s | grep -E "^ *image:"
+    - kubectl apply -k deploy/k8s
+    # **見届ける。** `apply` が通っても、起動に失敗していれば配備は失敗である。
+    # 待つのは `/readyz` を見る readiness——DB に実際に問うている
+    #（改善計画 2026-09-10 型1）。
+    - kubectl -n cobalt rollout status deployment/cobalt --timeout=10m
+  after_script:
+    # 失敗したときに、理由を残す。Pod が立たない原因はたいていここに出る。
+    - kubectl -n cobalt describe deployment/cobalt || true
+    - kubectl -n cobalt logs deployment/cobalt --tail=80 || true
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

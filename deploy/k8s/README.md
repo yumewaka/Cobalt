@@ -8,6 +8,10 @@ kubectl apply -k deploy/k8s/
 ```
 
 `kustomization.yaml` の `namespace` と `images` を先に自分の環境に合わせること。
+
+**push から配備までを自動で回すなら** [`../CI.md`](../CI.md) を見ること。
+下の手順のうち、鍵と管理者の作成は自動化しても人がやる——CI に Secret の
+権限は与えていない。
 **暗号化鍵の Secret は `apply -k` では作られない**ので、先に作っておくこと（下記）。
 
 ## 先に決めること

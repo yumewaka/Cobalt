@@ -22,6 +22,12 @@ spec:
       # **`fsGroup` を外さないこと。** イメージは uid 10001 で動くが、
       # 用意されるボリュームは root 所有で来る。これが無いと RocksDB が
       # `/data` に書けない（配備報告 2026-09-09 F-08）。
+      # private なレジストリから取るための資格。**CI の job token ではなく、
+      # 期限の無い deploy token で作る**——job token はパイプラインが終われば
+      # 無効になり、次に Pod が作り直されたとき取得できない（`deploy/CI.md`）。
+      # レジストリを使わない配り方をしているなら、この2行は消してよい。
+      imagePullSecrets:
+        - name: gitlab-registry
       securityContext:
         # イメージが root のままなら**起動前に弾く**（改善計画 2026-09-10 型3）。
         runAsNonRoot: true

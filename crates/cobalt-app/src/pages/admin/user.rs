@@ -706,7 +706,7 @@ fn AffiliationSection(
                                     PrincipalKind::Department,
                                 ],
                                 scope: PickerScope::Own { allow_cross: false },
-                                on_confirm: Callback::new(move |picked| add(picked)),
+                                on_confirm: Callback::new(add),
                             })
                     }
                 >

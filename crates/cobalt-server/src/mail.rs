@@ -140,6 +140,10 @@ async fn store(
 /// A prepared response: `403` when the mail is not the caller's — the same
 /// answer whether it is missing or out of reach (`design/08_authz.md` §11) —
 /// and `404` when the part is no longer there.
+// 誤り値が `Response` なのは意図である。断るときの応答（本文・状態・
+// ヘッダ）は**その場で組み上がっている**——呼ぶ側はそのまま返すだけで、
+// 何の話だったかを知らずに済む。`Box` に入れると、その素直さが消える。
+#[allow(clippy::result_large_err)]
 async fn fetch_attachment(
     state: &AppState,
     caller: &Caller,

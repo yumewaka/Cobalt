@@ -47,6 +47,10 @@ pub(crate) struct Caller {
 }
 
 /// Resolve the caller, or refuse.
+// 誤り値が `Response` なのは意図である。断るときの応答（本文・状態・
+// ヘッダ）は**その場で組み上がっている**——呼ぶ側はそのまま返すだけで、
+// 何の話だったかを知らずに済む。`Box` に入れると、その素直さが消える。
+#[allow(clippy::result_large_err)]
 pub(crate) async fn caller(db: &Db, request_headers: &HeaderMap) -> Result<Caller, Response> {
     let token = request_headers
         .get(header::COOKIE)

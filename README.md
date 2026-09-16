@@ -151,8 +151,13 @@ admin@example.jp (USER-XXXXXXXX) のパスワードを設定しました。次�
 
 ### コンテナ
 
+**BuildKit が要る**（`DOCKER_BUILDKIT=1`）。cargo の取得物と `target/` を
+ビルドをまたいで残しており、無いとキャッシュが効かず毎回まっさらから組む。
+
+push から配備までを自動で回す設定は [`deploy/CI.md`](deploy/CI.md)。
+
 ```sh
-docker build -t localhost/cobalt:latest .
+DOCKER_BUILDKIT=1 docker build -t localhost/cobalt:latest .
 docker run --rm -p 3000:3000 \
   -e COBALT_ENCRYPTION_KEY=... \
   -e COBALT_ADMIN_EMAIL=admin@example.jp -e COBALT_ADMIN_PASSWORD=... \

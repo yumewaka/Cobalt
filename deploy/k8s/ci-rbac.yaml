@@ -1,0 +1,67 @@
+# CI からの配備に使う資格。**`kubectl apply -k deploy/k8s/` には含めない**
+# ——これは人が1度だけ手で適用するもので、アプリの配備物ではない。
+#
+#   kubectl apply -f deploy/k8s/ci-rbac.yaml
+#
+# **Secret を読み書きする権限は与えていない。** 暗号化鍵は CI の手の届かない
+# ところに置く。鍵が配布物に混ざる事故は、これまでに実際に起きている
+#（改善計画 2026-09-10 P1）。初回の管理者パスワードも同じ理由で人が作る。
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gitlab-deployer
+  namespace: cobalt
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gitlab-deployer
+  namespace: cobalt
+rules:
+  # 配備物そのもの。
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["services", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  # `kubectl rollout status` が入れ替わりを見届けるのに要る。
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  # 失敗したときに理由を持ち帰るため。
+  - apiGroups: [""]
+    resources: ["pods/log", "events"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gitlab-deployer
+  namespace: cobalt
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gitlab-deployer
+subjects:
+  - kind: ServiceAccount
+    name: gitlab-deployer
+    namespace: cobalt
+---
+# Kubernetes 1.24 以降、ServiceAccount を作っても token は自動で作られない。
+# CI は長く使えるものが要るので、明示して作る。
+apiVersion: v1
+kind: Secret
+metadata:
+  name: gitlab-deployer-token
+  namespace: cobalt
+  annotations:
+    kubernetes.io/service-account.name: gitlab-deployer
+type: kubernetes.io/service-account-token
