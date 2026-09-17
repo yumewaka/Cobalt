@@ -90,6 +90,27 @@ cargo leptos watch          # http://127.0.0.1:3000
 cargo leptos build          # 1回だけ組み立てる（WASMとサーバの両方が揃う）
 ```
 
+#### cargo-leptos を入れる
+
+環境を作り直すと消える。**そのまま入れようとすると2箇所で詰まる**ので、
+次のとおり実行する（2026-09-18 に MSYS2 環境で確認）。
+
+```sh
+cd ~                        # ★ リポジトリの外で
+OPENSSL_NO_VENDOR=1 \
+OPENSSL_DIR=D:/msys64/clang64 \
+PKG_CONFIG_PATH=/d/msys64/clang64/lib/pkgconfig \
+  cargo +stable install cargo-leptos --locked
+```
+
+- **リポジトリの外で `+stable`。** 中で実行すると `rust-toolchain.toml` の
+  固定 nightly で組むことになる。Dockerfile が工具鎖ファイルを置く**前**に
+  入れているのも同じ理由。
+- **OpenSSL は MSYS2 のものを使わせる。** 指定しないと `openssl-sys` が
+  ソースから組もうとして `perl ./Configure` で落ちる。使う環境は
+  `rustc -vV` の `host` に合わせること——`x86_64-pc-windows-gnullvm` なら
+  `clang64` であって `mingw64` ではない。
+
 **`cargo build -p cobalt-server` を `cargo leptos build` と混ぜて実行しないこと。**
 cargo-leptos は `LEPTOS_*` 環境変数を設定してビルドするため、素の `cargo build` とは
 指紋が異なり、**交互に走らせると毎回ほぼ全体が再ビルドされる**。実測で、1行の変更が

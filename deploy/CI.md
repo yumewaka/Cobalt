@@ -91,6 +91,33 @@ Runner を増やして振り分けたいなら、代わりに次の**対で**設
 渡した以上、このホストは実質このプロジェクト専用になる——ジョブはホストの
 Docker を操れる。共用したいなら `dind` にして、遅さを受け入れること。
 
+### キャッシュを刈り取る（置かないと、いずれ溢れる）
+
+残す設計にした以上、**減らす手立ても要る**。cobalt の依存は SurrealDB・
+RocksDB・Leptos を含み、`target/` と cargo の取得物は**数十GBに達する**。
+押し出すたびに積み上がるので、放っておくと
+`no space left on device` でビルドが落ちる（事前検査 2026-09-18 RUN-06）。
+
+Runner ホストに週次で置く。
+
+```sh
+# /etc/cron.weekly/gitlab-runner-prune （実行権を付けること）
+#!/bin/sh
+docker builder prune --filter until=168h -f
+docker image prune -a --filter until=168h -f
+```
+
+**間隔は「消すとまた30〜40分かかる」ことと引き換えに決める。** 毎日消せば
+ディスクは空くが、毎回まっさらから組むのと変わらなくなる。1週間残すのは、
+その週に触っている依存が生き残る程度の長さとして選んでいる。
+
+空きが足りているかは、次で見る。
+
+```sh
+docker system df          # Build Cache の行が積み上がっていないか
+df -h /var/lib/docker
+```
+
 ## 2. クラスタ側を用意する
 
 制御ノード（`10.69.134.21`）で、あるいは `kubectl` の通る端末で行う。
@@ -327,6 +354,8 @@ kubectl -n cobalt rollout status deployment/cobalt
 | Pod が `CreateContainerConfigError` | イメージが壊れている | **Secret のキー名が違う。** `COBALT_ENCRYPTION_KEY` が要る | §2.0 |
 | Pod が `ImagePullBackOff` | ビルドの失敗 | **取得元か資格。** 手で `apply -k` した場合は `localhost/cobalt:latest` を掴んでいる（既定値は意図的に成立しない値） | §2.2、`kustomization.yaml` |
 | PVC が `Pending` のまま。Pod は `FailedScheduling` | クラスタの容量不足 | **`storageClassName` の指定漏れか、稼働中との食い違い** | §3.3 |
+| 層は全部 `Pushed` なのに `blob unknown to registry` | 押し出しの取りこぼし | **言われている `blob` は実はマニフェスト。** BuildKit が作る attestation をレジストリが受け取れない | `--provenance=false --sbom=false`（`.gitlab-ci.yml`） |
+| ビルドが `no space left on device` | イメージが大きすぎる | **キャッシュの積み上がり。** 残す設計なので、刈り取りを置いていないと溢れる | §1 のキャッシュを刈り取る |
 
 ## 覚えておくこと
 
@@ -343,6 +372,13 @@ kubectl -n cobalt rollout status deployment/cobalt
   ジョブを再実行する。イメージはコミットSHAで残っているので、その版がそのまま
   戻る。データベースの中身は戻らない——入れ替えで壊れる変更を入れたなら、
   復旧はアプリの F-16（バックアップ・復旧）で行う。
+  **ただし戻せるのはレジストリに残っている版まで。** 保持ポリシー
+  （`keep_n` / `older_than`）より古い版は消えている。どこまで戻せる必要が
+  あるかは、保持期間を決めるときに運用と揃えておくこと。
+- **配るイメージから記号表を落としている**（`Cargo.toml` の
+  `[profile.release] strip = true`）。220MB が 133MB になる代わりに、
+  panic の backtrace から関数名が消える。名前が要る事態になったら、その行を
+  外して組み直せば戻る（事前検査 2026-09-18 RUN-05）。
 - **鍵と管理者パスワードは CI の外にある。** 意図してそうしている。CI に
   Secret の権限は与えていない。
 - **配備の管理元がリポジトリ側へ移る。** 稼働中の cobalt は運用側の

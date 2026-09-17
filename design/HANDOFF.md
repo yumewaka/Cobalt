@@ -1030,6 +1030,32 @@
   を通しているから**——selector の食い違いは検証段階で捕まり、実際の `apply`
   へ進まないので稼働中の Ingress や Service に触れない（CI-03 の副産物）。
 
+- 2026-09-18: **BuildKit の attestation は、レジストリによっては受け取れない**
+  （事前検査 RUN-04）。既定でイメージ本体に加えて provenance と SBOM の証明が
+  作られ、OCI インデックスとして押し出される。GitLab Container Registry 4.24
+  （メタデータDB 無し）はこの入れ子を受け取りきれず、**層は全部 `Pushed` に
+  なるのに最後のマニフェスト登録だけ `blob unknown to registry` で落ちる**。
+  しかも**言われている `blob` は実際にはマニフェスト**なので、押し出しの
+  取りこぼしを疑って遠回りする。`--provenance=false --sbom=false` を付ける。
+  証明は供給網を外部に示すためのもので、自組織のクラスタへ配るだけなら要らない。
+- 2026-09-18: **`strip` は WASM を壊さない**（事前検査 RUN-05 の確認）。
+  `[profile.release] strip = true` を入れたが、`wasm-release` は
+  `workspace.metadata.leptos` から参照されておらず、**WASM も `release` で
+  組まれる**。wasm-bindgen は `__wasm_bindgen_unstable` という custom section
+  を読むので、記号表ごと落として壊れないかを実際に確かめた——**残っていた**
+  （653KB）。落ちるのは名前表と debug 情報だけである。
+  引き換えに panic の backtrace から関数名が消える。cobalt の診断は
+  `tracing` の記録が主なので許容した。**要るときは行を外して組み直す。**
+- 2026-09-18: **キャッシュは「残す」と決めたら「減らす」手立ても要る**
+  （事前検査 RUN-06）。`docker.sock` を渡してホストにキャッシュを残す設計に
+  した以上、刈り取りを置かないと `no space left on device` で落ちる。
+  週次の `docker builder prune` / `image prune` を `deploy/CI.md` に足した。
+  **間隔は「消すとまた30〜40分かかる」ことと引き換えに決める。**
+- 2026-09-18: **戻せる範囲はレジストリの保持ポリシーで決まる。** 「前の
+  コミットの deploy を再実行して戻す」運用は、その版のイメージが残っている
+  ことが前提。`keep_n` / `older_than` より古い版には戻せない。**どこまで
+  戻せる必要があるかを、保持期間を決めるときに運用と揃えること。**
+
 ## 残課題
 
 ### F-11 が前提とするメディアサーバ（2026-08-14 確定）

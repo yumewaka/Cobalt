@@ -40,7 +40,17 @@ build:
   before_script:
     - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
   script:
-    - docker build --target runtime -t "$CI_REGISTRY_IMAGE:$IMAGE_TAG" .
+    # **attestation を作らせない。** BuildKit は既定でイメージ本体に加えて
+    # provenance と SBOM の証明を作り、OCI インデックスとして押し出す。
+    # GitLab Container Registry 4.24（メタデータDB 無し）はこの入れ子を
+    # 受け取りきれず、層は全部通ったのに最後のマニフェスト登録だけが
+    # `blob unknown to registry` で落ちる——**言われている `blob` は実際には
+    # マニフェスト**なので、原因に辿り着きにくい（事前検査 2026-09-18 RUN-04）。
+    # 証明は供給網を外部に示すためのもので、自組織のクラスタへ配るだけなら
+    # 要らない。
+    - >-
+      docker build --provenance=false --sbom=false
+      --target runtime -t "$CI_REGISTRY_IMAGE:$IMAGE_TAG" .
     - docker push "$CI_REGISTRY_IMAGE:$IMAGE_TAG"
     # 配布物の対応表が入っているか、ここで見ておく。無いまま配ると Pod は
     # Running のまま全要求が落ちる（配備報告 2026-09-09 F-01）。起動時にも

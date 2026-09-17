@@ -95,6 +95,16 @@ lib-default-features = false
 [profile.dev.package."*"]
 debug = false
 
+# 配布するバイナリから記号表を落とす。**220MB が 133MB になる**（実測、
+# 事前検査 2026-09-18 RUN-05）。レジストリの容量、押し出し、各ノードへの
+# 取り込み、配備のたびのダウンロードすべてに効く。
+#
+# **引き換えに、panic の backtrace から関数名が消える。** cobalt の診断は
+# `tracing` の記録が主で、backtrace に頼る設計にはしていない。名前が要る
+# 事態になったら、この行を外して組み直せば戻る。
+[profile.release]
+strip = true
+
 [profile.wasm-release]
 inherits = "release"
 opt-level = "z"
