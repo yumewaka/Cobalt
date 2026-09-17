@@ -24,6 +24,11 @@ push（main）
 **検査が落ちれば配備は走らない。** build が先なのは、検査がビルド成果物
 （`target/`）を使い回すため。push 済みのイメージが必ず配備されるわけではない。
 
+準備は §1〜§3。**CI を入れる前から cobalt が動いていたなら、初回だけ §4 が
+要る**——既存の Deployment を人が一度消す必要がある。2回目からは push だけで
+回る。詰まったら「[詰まったとき](#詰まったとき--症状から原因を引く)」を先に
+見ること。**この工程で出る症状は、どれも原因を指していない。**
+
 ## 1. Runner を用意する
 
 **専用の VM を1台立てて、そこに置くことを勧める。** クラスタ内に置くと、
@@ -53,8 +58,33 @@ docker exec -it gitlab-runner gitlab-runner register \
   --executor docker \
   --docker-image docker:27-cli \
   --docker-volumes /var/run/docker.sock:/var/run/docker.sock \
-  --docker-volumes /cache
+  --docker-volumes /cache \
+  --run-untagged=true
 ```
+
+### タグを使うなら、**両方**直すこと
+
+`--run-untagged=true` は「**タグの付いていないジョブも拾う**」という意味。
+`.gitlab-ci.yml` のジョブに `tags:` を書いていないので、これが無いと
+**条件に合う Runner が1台も無い**状態になり、ジョブは永久に保留になる。
+
+そのとき画面に出るのは「プロジェクトにオンラインの Runner が割り当てられて
+いないため、ジョブは停止しています」だが、**この文は原因を指していない**
+——Runner はオンラインで、割り当ても済んでいる。合っていないのはタグの条件
+だけである。登録をやり直す方向に探しに行くと遠回りになる
+（事前検査 2026-09-18 RUN-01）。
+
+Runner を増やして振り分けたいなら、代わりに次の**対で**設定する。
+**片方だけでは動かない。**
+
+| どちらか | Runner 側 | `.gitlab-ci.yml` 側 |
+|---|---|---|
+| 専用1台（推奨） | `--run-untagged=true` | `tags:` は書かない |
+| 振り分ける | `--tag-list "cobalt"` | **3ジョブすべて**に `tags: [cobalt]` |
+
+**画面からタグを入れると `run_untagged` は `false` になる**——つまりタグ付き
+ジョブ専用に変わる。入れるときは区切りにも注意すること。`auto deploy` と
+書くと「空白を含む1個のタグ」になり、`auto` と `deploy` の2個にはならない。
 
 **`docker.sock` を渡しているのは、BuildKit のキャッシュをホストに残すため。**
 `dind` にすると毎回まっさらになり、Rust を全部組み直して30分を超える。
@@ -106,6 +136,12 @@ kubectl -n cobalt create secret generic cobalt-bootstrap \
 
 ### 2.2 イメージを取るための資格
 
+**2.0 のレジストリ有効化を先に済ませること。** 無効のままだと、作成画面に
+`read_registry` の選択肢が出ない。気づかず別のスコープで作ると、**認証は
+通るのにアクセスだけ拒まれる**（`403 access forbidden`）——資格情報の誤りに
+見えるが、実際はスコープ不足である。**デプロイトークンのスコープは後から
+変更できない**ので、作り直しになる（事前検査 2026-09-18 RUN-03）。
+
 GitLab で「Settings → Repository → Deploy tokens」を作る（スコープは
 `read_registry` だけ）。**CI の job token は使わない**——パイプラインが
 終われば無効になり、次に Pod が作り直されたとき取得できない。
@@ -117,6 +153,13 @@ kubectl -n cobalt create secret docker-registry gitlab-registry \
   --docker-password='<deploy token>'
 ```
 
+トークンが使えるかは、クラスタに入れる前に確かめられる。
+
+```sh
+curl -sS -u '<ユーザ名>:<トークン>' \
+  "https://git.yumewaka.pgw.jp/jwt/auth?service=container_registry&scope=repository:rust/cobalt:pull" \
+  -o /dev/null -w '%{http_code}\n'      # 200 なら通る。403 はスコープ不足
+```
 ### 2.3 CI 用の権限
 
 ```sh
@@ -211,7 +254,53 @@ kubectl apply -k deploy/k8s --dry-run=server
 `deploy` 段はこれを本番の `apply` の前に必ず通す。admission webhook も
 変更不可項目の検査もここで効くので、壊す手前で止まる。
 
-## 4. 動かす
+## 4. 初回だけ要ること — 既にある Deployment を消す
+
+**CI を入れる前から cobalt が動いていたなら、初回は必ずここで詰まる。**
+
+```
+The Deployment "cobalt" is invalid: spec.selector:
+  Invalid value: {"matchLabels":{"app.kubernetes.io/name":"cobalt"}}:
+  field is immutable
+```
+
+`deploy/k8s/` は `app.kubernetes.io/name: cobalt` を使う（Deployment の
+selector・Pod ラベル・Service の selector の3箇所で揃えてある）。CI 導入前の
+配備が別のラベル（たとえば `app: cobalt`）で作られていると、**`spec.selector`
+は変更できない**ので `apply` では移せない（事前検査 2026-09-18 RUN-02）。
+
+「変更できない項目」という文面からラベルの命名の話だと気づきにくい。**初回に
+一度だけ、人が消す。**
+
+```sh
+kubectl -n cobalt delete deployment cobalt
+```
+
+**PVC は別のオブジェクトなので残る。データは失われない。** CI の
+ServiceAccount に `delete` の権限は無く（意図どおり）、CI では行えない。
+cobalt はどのみち `Recreate` で入れ替わるたびに止まるので、一度きりの削除は
+通常の配備と同じ重さである。
+
+### 止まる時間を短くする順序
+
+初回ビルドは30〜40分かかる。**先に消すと、その間ずっと止まる。**
+次の順なら1〜2分で済む。
+
+| 順 | すること | 状態 |
+|---|---|---|
+| 1 | `main` へ push | 稼働したまま。`deploy` は dry-run で止まる |
+| 2 | `build` の成功を確認 | 稼働したまま |
+| 3 | `kubectl -n cobalt delete deployment cobalt` | **ここから停止** |
+| 4 | GitLab で `deploy` ジョブだけ再実行 | イメージは組み上がっているので約1分 |
+
+**この順が成り立つのは、`deploy` が本番の `apply` の前に
+`--dry-run=server` を通しているからである。** selector の食い違いは検証の
+段階で捕まり、実際の `apply` へ進まないので、稼働中の Ingress や Service に
+は触れない。
+
+2回目以降は要らない。ここから先は push だけで回る。
+
+## 5. 動かす
 
 ```sh
 git push origin main
@@ -223,6 +312,21 @@ GitLab の「Build → Pipelines」で3段が緑になれば配備済み。
 kubectl -n cobalt get pods
 kubectl -n cobalt rollout status deployment/cobalt
 ```
+
+## 詰まったとき — 症状から原因を引く
+
+**ここに挙げた症状は、どれも原因を指していない。** 文面どおりに探すと
+遠回りになるので、先にこの表を見ること（事前検査 2026-09-18）。
+
+| 症状 | 読めてしまう原因 | 実際の原因 | どこを見るか |
+|---|---|---|---|
+| ジョブが永久に保留。「オンラインの Runner が割り当てられていない」 | Runner の登録が失敗している | **タグの条件が合っていない。** Runner は割り当て済みで稼働中 | `--run-untagged=true`、または `tags:` との対（§1） |
+| `docker login` で失敗。`$CI_REGISTRY` が空 | 資格情報の設定漏れ | **レジストリが無効。** 変数は有効なときだけ入る。画面に見えていても当てにならない | §2.0 |
+| レジストリへ `403 access forbidden`。認証自体は通る | トークンの値が違う | **スコープ不足。** レジストリ無効時に作ると `read_registry` を選べない。後から変更できない | §2.2 |
+| `field is immutable`（`spec.selector`） | マニフェストの書き間違い | **既存の配備とラベルの命名が違う。** `apply` では移せない | §4（初回だけ人が消す） |
+| Pod が `CreateContainerConfigError` | イメージが壊れている | **Secret のキー名が違う。** `COBALT_ENCRYPTION_KEY` が要る | §2.0 |
+| Pod が `ImagePullBackOff` | ビルドの失敗 | **取得元か資格。** 手で `apply -k` した場合は `localhost/cobalt:latest` を掴んでいる（既定値は意図的に成立しない値） | §2.2、`kustomization.yaml` |
+| PVC が `Pending` のまま。Pod は `FailedScheduling` | クラスタの容量不足 | **`storageClassName` の指定漏れか、稼働中との食い違い** | §3.3 |
 
 ## 覚えておくこと
 
