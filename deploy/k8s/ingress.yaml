@@ -17,11 +17,22 @@ metadata:
     nginx.ingress.kubernetes.io/proxy-body-size: "2g"
     # 大きなアップロードを、いったんディスクに溜めさせない。
     nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+    # 送る側も同じだけ待つ。2GB を細い回線から上げると、既定の60秒では
+    # 送り終える前に切られる（事前検査 2026-09-17 CI-01）。
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
 spec:
   ingressClassName: nginx
+  # **`tls` を消さないこと。** 証明書 `cobalt-tls` は日次の CronJob が
+  # 更新しているが、Ingress から参照が外れると使われなくなり、HTTPS ごと
+  # 失われる。雛形のホスト名のまま当てて実際にそうなりかけた
+  # （事前検査 2026-09-17 CI-01）。
+  tls:
+    - hosts:
+        - cobalt.yumewaka.pgw.jp
+      secretName: cobalt-tls
   rules:
-    # 自分のホスト名に直すこと。
-    - host: cobalt.example.jp
+    # ホスト名は `tls` 側と**必ず揃える**。片方だけ直すと証明書が当たらない。
+    - host: cobalt.yumewaka.pgw.jp
       http:
         paths:
           - path: /

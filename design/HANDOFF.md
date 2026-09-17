@@ -976,6 +976,36 @@
   返すだけでよい。`files.rs` と `mail.rs` の2箇所に理由つきで `allow` を
   置いた。**理由を書かずに抑止しないこと。**
 
+- 2026-09-17: **配布物は「当てて確かめる」までは当たらない**（事前検査 CI-01・
+  CI-02・CI-04）。`deploy/k8s/` は一度も実クラスタに当てられておらず、
+  `cobalt.example.jp`・`registry.example.jp`・実在しない容量の PVC が雛形の
+  まま残っていた。**運用チームが `--dry-run=server` を通して、当てる前に
+  全部見つけた。** 実環境に当てれば最初の1回で気づく類のものばかりである。
+  - **Ingress を上書きすると TLS ごと消える。** 雛形に `tls:` が無いので、
+    稼働中の Ingress に当てると証明書の参照が外れ、HTTPS が失われる。
+    ホスト名と `tls.hosts` は**必ず揃える**。
+  - **PVC の spec は作成後に変えられない**（`resources.requests` を除く）。
+    容量もアクセスモードも、稼働中と食い違えば拒まれる。`cobalt-storage` は
+    2026-09-12 に静的 NFS（1Ti RWX）へ移っており、Longhorn では受けきれない。
+    `/data` と `/storage` は性質が違う——`ReadWriteOnce` の話は前者だけ。
+- 2026-09-17: **`kubectl apply` は途中で失敗しても、そこまでは適用される。**
+  Service と Ingress が通った後に PVC で落ちると、**Ingress が壊れたうえで
+  ジョブが失敗する**。自動では戻らない。`deploy` 段は本番の `apply` の前に
+  `--dry-run=server` を必ず通す（事前検査 CI-03）。サーバ側 dry-run なら
+  admission webhook も変更不可項目の検査も効くので、壊す手前で止まる。
+  **これは環境に依らない。** 正しく設定した後でも、Longhorn が満杯のときに
+  容量を増やそうとすれば同じことが起きる。
+- 2026-09-17: **雛形の既定値は「成立しない値」にする。** `kustomization.yaml`
+  の `newName` を `registry.example.jp/cobalt` にしていたが、CI が `sed` で
+  上書きするので CI 経由では気づけない——**手で `apply -k` したときだけ
+  事故る**。`localhost/cobalt` に戻した。取得に失敗して止まるほうが、雛形の
+  レジストリを掴むより安全（事前検査 CI-04）。
+- 2026-09-17: **GitLab の画面にレジストリが見えても、有効とは限らない。**
+  `registry.enabled: false` と `container_registry: true` が食い違っていて、
+  画面上はあるように見えていた。`$CI_REGISTRY` 系の変数は**レジストリが
+  有効なときだけ**入るので、無効なら `docker login` の時点で落ちる
+  （事前検査 OPS-01）。設定した側が「できている」と誤認しやすい。
+
 ## 残課題
 
 ### F-11 が前提とするメディアサーバ（2026-08-14 確定）

@@ -17,7 +17,12 @@ resources:
 # **取得元を自分のレジストリに差し替えること。**
 # 名前だけだと `docker.io/library/cobalt` と解釈される
 # （配備報告 2026-09-09 F-06）。
+#
+# **既定値は意図的に「成立しない値」にしてある。** CI の `deploy` 段が
+# この2行（`newName` と `newTag`）を組んだイメージへ書き換える。手で
+# `kubectl apply -k` したときは取得に失敗して止まる——雛形のレジストリ名を
+# 書いておくと、そこを直し忘れたまま当ててしまう（事前検査 2026-09-17 CI-04）。
 images:
   - name: localhost/cobalt
-    newName: registry.example.jp/cobalt
-    newTag: "2026-09-09"
+    newName: localhost/cobalt
+    newTag: "latest"

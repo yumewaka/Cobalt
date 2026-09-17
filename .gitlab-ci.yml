@@ -5,6 +5,16 @@
 # 2回目以降のビルドが数分で終わる。dind にすると毎回まっさらになり、Rust の
 # 全組み直しで30分を超える。
 
+# **MR のあるブランチで二重に走らせない。** 何も書かないと、ブランチの
+# パイプラインと MR のパイプラインが両方作られる。Rust のビルドは重く、
+# Runner が1台なら順番待ちがそのまま倍になる（事前検査 2026-09-17 CI-06）。
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
 stages:
   - build
   - test
@@ -14,8 +24,10 @@ variables:
   DOCKER_BUILDKIT: "1"
   # 版まで固定する。`latest` は「いつの何か」が残らない。
   IMAGE_TAG: $CI_COMMIT_SHORT_SHA
-  # クラスタの版に合わせること。
-  KUBECTL_IMAGE: registry.k8s.io/kubectl:v1.31.1
+  # **クラスタの版に合わせること。** Kubernetes が動作を保証するのは
+  # ±1マイナーまで。2026-09-17 時点のクラスタは v1.35.7+rke2r1
+  # （事前検査 CI-05）。クラスタを上げたらここも上げる。
+  KUBECTL_IMAGE: registry.k8s.io/kubectl:v1.35.7
 
 # ------------------------------------------------------------------
 # 1. ビルド
@@ -34,9 +46,6 @@ build:
     # Running のまま全要求が落ちる（配備報告 2026-09-09 F-01）。起動時にも
     # 確かめて止まるが、**配る前に気づけるほうがよい**。
     - docker run --rm --entrypoint sh "$CI_REGISTRY_IMAGE:$IMAGE_TAG" -c 'test -f /app/hash.txt'
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH
 
 # ------------------------------------------------------------------
 # 2. 検査
@@ -50,9 +59,6 @@ test:
     - docker build --target test -t "cobalt-test:$IMAGE_TAG" .
   after_script:
     - docker image rm "cobalt-test:$IMAGE_TAG" || true
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH
 
 # ------------------------------------------------------------------
 # 3. 配備
@@ -64,7 +70,7 @@ deploy:
   image: $KUBECTL_IMAGE
   environment:
     name: production
-    url: https://cobalt.example.jp
+    url: https://cobalt.yumewaka.pgw.jp
   script:
     # `kustomization.yaml` の取得元と版を、いま組んだイメージに差し替える。
     - |
@@ -73,6 +79,12 @@ deploy:
         -e "s|^\( *newTag:\).*|\1 \"$IMAGE_TAG\"|" \
         deploy/k8s/kustomization.yaml
     - kubectl kustomize deploy/k8s | grep -E "^ *image:"
+    # **先に全部通るか確かめる。** `apply` は途中で失敗しても、そこまでに
+    # 通った分は適用されたまま残る——Ingress だけ書き換わって Pod が立たない、
+    # という壊れ方をする。サーバ側 dry-run なら admission webhook も
+    # 変更不可項目の検査も通るので、当てる前に止まる
+    # （事前検査 2026-09-17 CI-03）。
+    - kubectl apply -k deploy/k8s --dry-run=server
     - kubectl apply -k deploy/k8s
     # **見届ける。** `apply` が通っても、起動に失敗していれば配備は失敗である。
     # 待つのは `/readyz` を見る readiness——DB に実際に問うている

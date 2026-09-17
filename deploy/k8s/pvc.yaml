@@ -1,10 +1,19 @@
-# 2つとも書き込めること。データベースは RocksDB なので、同時に2箇所から
-# 開くことはできない——`ReadWriteOnce` で足りるし、それ以上にしてはいけない。
+# 書き込めるボリュームが2つ要る。**性質が違うので、同じ扱いにしないこと。**
+#
+# - `/data`（組込みデータベース）— RocksDB は同時に2箇所から開けない。
+#   `ReadWriteOnce` で足りるし、**それ以上にしてはいけない**。
+# - `/storage`（Webストレージ）— ただのファイル置き場。将来 1TB 規模まで
+#   増える想定で、ブロックストレージでは受けきれない。NFS の静的 PV を使う。
 #
 # **`storageClassName` を自分の環境のものに直すこと。** 既定クラスの無い
 # クラスタでは、指定しないと PVC が永久に `Pending` のまま止まり、Pod は
 # `FailedScheduling` から進まない。原因の分かりにくい止まり方になる
 # （配備報告 2026-09-09 F-07 は別リポジトリへの指摘だが、同じ罠を踏む）。
+#
+# **PVC の spec は作成後に変えられない**（`resources.requests` を除く）。
+# 稼働中のものと食い違う値で当てると `apply` が途中で失敗し、そこまでに
+# 通った分だけが適用されて壊れた状態で止まる。だから `deploy` は当てる前に
+# `--dry-run=server` を通す（事前検査 2026-09-17 CI-02・CI-03）。
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -15,16 +24,26 @@ spec:
   resources:
     requests:
       # 組み込みデータベース。利用者500人・10組織の想定（`01` §7.1）。
-      storage: 20Gi
+      #
+      # **増やすときは Longhorn の空きを先に見ること。** 2026-09-17 の時点で
+      # 使える 274Gi のうち 266Gi が予定済みで、10Gi の拡張すら入らなかった。
+      # 入らない値を書くと admission webhook に拒まれて apply ごと落ちる。
+      storage: 10Gi
 ---
-# Webストレージの実体。ここだけは大きくなる。
+# Webストレージの実体。**静的に用意した NFS の PV を名指しで掴む。**
+#
+# `storageClassName: ""` は「動的に作らせない」という意味で、空文字に意味が
+# ある——省略すると既定クラスが効いてしまう。`volumeName` で相手を名指しする。
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: cobalt-storage
 spec:
-  accessModes: [ReadWriteOnce]
-  storageClassName: longhorn
+  # 複数から書ける必要はないが、NFS の PV 側が `ReadWriteMany` なので揃える。
+  # ここが食い違うと結び付かない。
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: cobalt-storage-nfs
   resources:
     requests:
-      storage: 200Gi
+      storage: 1Ti

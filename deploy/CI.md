@@ -65,6 +65,22 @@ Docker を操れる。共用したいなら `dind` にして、遅さを受け�
 
 制御ノード（`10.69.134.21`）で、あるいは `kubectl` の通る端末で行う。
 
+### 2.0 先に済んでいる必要があること（運用側）
+
+この2つが未了だと、直しようのない止まり方をする
+（事前検査 2026-09-17 OPS-01・OPS-02）。
+
+| 何 | 未了だとどうなる | 見分け方 |
+|---|---|---|
+| GitLab のコンテナレジストリが**有効**であること | `build` の `docker login` で失敗する。`$CI_REGISTRY` 系の変数は**レジストリが有効なときだけ**入るため | 画面にレジストリが見えても当てにならない。`registry.enabled` と `container_registry` が食い違っていた前例がある |
+| `cobalt-secrets` のキー名が `COBALT_ENCRYPTION_KEY` であること | 配備は成功するが Pod が `CreateContainerConfigError` で起動しない | `kubectl -n cobalt get secret cobalt-secrets -o jsonpath='{.data}'` |
+
+```sh
+# キー名を確かめる（値は出さない）
+kubectl -n cobalt get secret cobalt-secrets -o jsonpath='{.data}' | tr ',' '
+' | cut -d'"' -f2
+```
+
 ### 2.1 名前空間と暗号化鍵
 
 **鍵は CI に作らせない。** 人が1度だけ作る。CI に Secret の権限は与えていない。
@@ -169,15 +185,31 @@ KUBECONFIG=./gitlab-deployer.kubeconfig kubectl -n cobalt get deployment
 自己署名なら、各ノードの containerd にその CA を入れる必要がある。ここが
 抜けていると `ImagePullBackOff` になる。
 
-### 3.3 配備先の設定を自分の環境に直す
+### 3.3 配備先の設定が実環境と合っているか確かめる
 
-`deploy/k8s/` の次を確認する。**CI は取得元と版しか書き換えない。**
+**CI は取得元と版しか書き換えない。** 残りはリポジトリに書いてある値が
+そのまま当たる。稼働中のクラスタと食い違うと、`apply` が途中で失敗して
+**壊れた状態で止まる**（事前検査 2026-09-17 CI-03）。
 
-| 何を | どこで | 既定のままだと |
-|---|---|---|
-| ストレージクラス | `pvc.yaml` の `storageClassName` | 既定クラスが無ければ PVC が永久に `Pending` |
-| ホスト名 | `ingress.yaml` の `host` | 何にも当たらない |
-| 名前空間 | `kustomization.yaml` | `cobalt` に入る |
+`deploy/k8s/` の次は、2026-09-17 時点の実環境に合わせてある。クラスタを
+作り直したり増やしたりしたら、ここも見直すこと。
+
+| 何を | どこで | いまの値 | 食い違うと |
+|---|---|---|---|
+| ホスト名と証明書 | `ingress.yaml` の `host` / `tls` | `cobalt.yumewaka.pgw.jp` / `cobalt-tls` | 誰にも当たらず、HTTPS も失われる |
+| DB のボリューム | `pvc.yaml` の `cobalt-data` | longhorn 10Gi RWO | 増やすと Longhorn の空きに拒まれ apply ごと落ちる |
+| ストレージ | `pvc.yaml` の `cobalt-storage` | 静的NFS `cobalt-storage-nfs` 1Ti RWX | PVC の spec は変更不可なので拒まれる |
+| kubectl の版 | `.gitlab-ci.yml` の `KUBECTL_IMAGE` | v1.35.7（クラスタと同じ） | ±1マイナーを超えると保証の外 |
+| 名前空間 | `kustomization.yaml` | `cobalt` | — |
+
+**当たるかどうかは、当てる前に確かめられる。**
+
+```sh
+kubectl apply -k deploy/k8s --dry-run=server
+```
+
+`deploy` 段はこれを本番の `apply` の前に必ず通す。admission webhook も
+変更不可項目の検査もここで効くので、壊す手前で止まる。
 
 ## 4. 動かす
 
@@ -209,3 +241,9 @@ kubectl -n cobalt rollout status deployment/cobalt
   復旧はアプリの F-16（バックアップ・復旧）で行う。
 - **鍵と管理者パスワードは CI の外にある。** 意図してそうしている。CI に
   Secret の権限は与えていない。
+- **配備の管理元がリポジトリ側へ移る。** 稼働中の cobalt は運用側の
+  オーバーレイから配備されていた。CI を通した後は**そちらから当てないこと**
+  ——両方から当てると設定が行き来する（事前検査 2026-09-17）。
+- **`apply` の前に `--dry-run=server` を通している。** `apply` は途中で
+  失敗しても、そこまでに通った分は残る。Ingress だけ書き換わって Pod が
+  立たない、という壊れ方を防ぐため（CI-03）。
