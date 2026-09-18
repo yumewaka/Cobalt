@@ -356,6 +356,7 @@ kubectl -n cobalt rollout status deployment/cobalt
 | PVC が `Pending` のまま。Pod は `FailedScheduling` | クラスタの容量不足 | **`storageClassName` の指定漏れか、稼働中との食い違い** | §3.3 |
 | 層は全部 `Pushed` なのに `blob unknown to registry` | 押し出しの取りこぼし | **言われている `blob` は実はマニフェスト。** BuildKit が作る attestation をレジストリが受け取れない | `--provenance=false --sbom=false`（`.gitlab-ci.yml`） |
 | ビルドが `no space left on device` | イメージが大きすぎる | **キャッシュの積み上がり。** 残す設計なので、刈り取りを置いていないと溢れる | §1 のキャッシュを刈り取る |
+| `test` 段で `'cargo-fmt' is not installed for the toolchain` | イメージの作り損ね | **版を据え置くと component が付いてこない。** 同梱されているのは stable 用 | `rust-toolchain.toml` の `components` |
 
 ## 覚えておくこと
 

@@ -6,3 +6,12 @@
 # 決め手になった。上げるときは全ワークスペースを通してから、日付ごと書く。
 channel = "nightly-2026-08-17"   # 1.100.0-nightly (34baba539 2026-08-16)
 targets = ["wasm32-unknown-unknown"]
+# **版を据え置くと、component は付いてこない。** rustup は指定された版を
+# 最小構成で取りに行くので、ここに書かないと `rustfmt` も `clippy` も入らない。
+# `rust:1-bookworm` に同梱されているのは **stable 用**であって、こちらの
+# nightly には効かない。
+#
+# 手元の開発機では既定の工具鎖に component が入っているため**再現しない**
+# ——コンテナで組んで初めて `'cargo-fmt' is not installed for the toolchain`
+# で落ちる（事前検査 2026-09-18 RUN-07）。
+components = ["rustfmt", "clippy"]
