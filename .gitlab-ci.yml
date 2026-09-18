@@ -27,7 +27,17 @@ variables:
   # **クラスタの版に合わせること。** Kubernetes が動作を保証するのは
   # ±1マイナーまで。2026-09-17 時点のクラスタは v1.35.7+rke2r1
   # （事前検査 CI-05）。クラスタを上げたらここも上げる。
-  KUBECTL_IMAGE: registry.k8s.io/kubectl:v1.35.7
+  #
+  # **シェルのある画像を使うこと。** GitLab Runner はジョブのスクリプトを
+  # シェル経由で起動するので、`registry.k8s.io/kubectl` のような distroless は
+  # 使えない——ENTRYPOINT が `kubectl` なので `kubectl sh -c "…"` となり、
+  # `unknown command "sh"` で1行も走らずに落ちる。`entrypoint: [""]` で
+  # 上書きしても直らない。**シェルそのものが入っていない**ため
+  # （事前検査 2026-09-18 RUN-08）。
+  #
+  # `alpine/k8s` は kubectl のほか curl・jq・python3 を持つ（openssl は無い）。
+  # この環境の cert-sync CronJob で稼働実績がある。
+  KUBECTL_IMAGE: docker.io/alpine/k8s:1.35.8
 
 # ------------------------------------------------------------------
 # 1. ビルド

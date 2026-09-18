@@ -269,7 +269,7 @@ KUBECONFIG=./gitlab-deployer.kubeconfig kubectl -n cobalt get deployment
 | ホスト名と証明書 | `ingress.yaml` の `host` / `tls` | `cobalt.yumewaka.pgw.jp` / `cobalt-tls` | 誰にも当たらず、HTTPS も失われる |
 | DB のボリューム | `pvc.yaml` の `cobalt-data` | longhorn 10Gi RWO | 増やすと Longhorn の空きに拒まれ apply ごと落ちる |
 | ストレージ | `pvc.yaml` の `cobalt-storage` | 静的NFS `cobalt-storage-nfs` 1Ti RWX | PVC の spec は変更不可なので拒まれる |
-| kubectl の版 | `.gitlab-ci.yml` の `KUBECTL_IMAGE` | v1.35.7（クラスタと同じ） | ±1マイナーを超えると保証の外 |
+| kubectl の版と画像 | `.gitlab-ci.yml` の `KUBECTL_IMAGE` | `alpine/k8s:1.35.8`（クラスタと同じ版） | ±1マイナーを超えると保証の外。**シェルの無い画像は使えない**（下記） |
 | 名前空間 | `kustomization.yaml` | `cobalt` | — |
 
 **当たるかどうかは、当てる前に確かめられる。**
@@ -357,6 +357,7 @@ kubectl -n cobalt rollout status deployment/cobalt
 | 層は全部 `Pushed` なのに `blob unknown to registry` | 押し出しの取りこぼし | **言われている `blob` は実はマニフェスト。** BuildKit が作る attestation をレジストリが受け取れない | `--provenance=false --sbom=false`（`.gitlab-ci.yml`） |
 | ビルドが `no space left on device` | イメージが大きすぎる | **キャッシュの積み上がり。** 残す設計なので、刈り取りを置いていないと溢れる | §1 のキャッシュを刈り取る |
 | `test` 段で `'cargo-fmt' is not installed for the toolchain` | イメージの作り損ね | **版を据え置くと component が付いてこない。** 同梱されているのは stable 用 | `rust-toolchain.toml` の `components` |
+| `deploy` 段で `unknown command "sh" for "kubectl"` | kubectl の使い方の誤り | **ジョブ画像にシェルが無い。** Runner はスクリプトをシェル経由で起動する | `KUBECTL_IMAGE`（下記） |
 
 ## 覚えておくこと
 
@@ -376,6 +377,11 @@ kubectl -n cobalt rollout status deployment/cobalt
   **ただし戻せるのはレジストリに残っている版まで。** 保持ポリシー
   （`keep_n` / `older_than`）より古い版は消えている。どこまで戻せる必要が
   あるかは、保持期間を決めるときに運用と揃えておくこと。
+- **ジョブ画像にはシェルが要る。** GitLab Runner はスクリプトをシェル経由で
+  起動するので、`registry.k8s.io/kubectl` のような distroless は使えない
+  ——`kubectl sh -c "…"` となって1行も走らずに落ちる。`entrypoint: [""]` で
+  上書きしても直らない（シェルそのものが無いため）。`alpine/k8s` を使っている
+  のはそのため（事前検査 2026-09-18 RUN-08）。
 - **配るイメージから記号表を落としている**（`Cargo.toml` の
   `[profile.release] strip = true`）。220MB が 133MB になる代わりに、
   panic の backtrace から関数名が消える。名前が要る事態になったら、その行を
