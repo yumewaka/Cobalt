@@ -2339,3 +2339,271 @@ body {
 .pane-section {
   padding: var(--space-sm);
 }
+
+// ===========================================================================
+// 画面幅への対応（`design/screen_common.md` §レスポンシブ）
+// ===========================================================================
+//
+// **3つの幅で考える。**
+//   広い（1024px〜）  これまでどおり。縦アイコン列＋ペイン2＋ペイン3
+//   中くらい（〜1023px）ペイン2を狭め、縦アイコン列は残す
+//   スマホ（〜640px） 縦アイコン列を下部タブへ。ペインは縦に積む
+//
+// 既存の指定は触らず、ここで上書きする。**土台を書き換えると広い画面で
+// 何が変わったか分からなくなる**ので、差分を1箇所に集めてある。
+
+// 下部タブ（スマホ専用）。既定では隠しておく。
+.mobile-nav {
+  display: none;
+}
+
+.nav-drawer-overlay {
+  display: none;
+}
+
+// ---------------------------------------------------------------------------
+// 中くらいの幅（〜1023px）— タブレットの横置き・PCの小窓
+// ---------------------------------------------------------------------------
+@media (max-width: 1023px) {
+  // **`min-width` を外す。** これが効いていると、狭い画面では版面が
+  // 1024px のまま横にはみ出し、全体を横スクロールすることになる。
+  .shell {
+    min-width: 0;
+  }
+
+  // ペイン2を詰める。消しはしない——一覧から選ぶ操作がこの幅ではまだ成立する。
+  .pane-list {
+    width: 220px;
+  }
+
+  .pane-main {
+    padding: var(--space-lg);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// スマホ（〜640px）
+// ---------------------------------------------------------------------------
+@media (max-width: 640px) {
+  // --- 版面の寸法を親指に合わせる ---
+  :root {
+    // 指で押す的は 44px。32px は覗き込んで押す寸法で、歩きながらは外す。
+    --layout-touch-target: 44px;
+    --layout-row-height: 44px;
+  }
+
+  .shell {
+    min-width: 0;
+    // 下部タブのぶんだけ空ける。`safe-area` は iPhone の下端の余白。
+    padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+  }
+
+  // --- 機能切替：縦のアイコン列 → 下部タブ ---
+  .nav-bar {
+    display: none;
+  }
+
+  .mobile-nav {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 40;
+    display: flex;
+    align-items: stretch;
+    height: calc(56px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: var(--color-bg-nav);
+    color: var(--color-on-nav);
+  }
+
+  .mobile-nav-item {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border: 0;
+    background: transparent;
+    color: var(--color-on-nav);
+    font: inherit;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .mobile-nav-item-active {
+    color: var(--color-on-nav-active);
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  .mobile-nav-icon {
+    font-size: 20px;
+    line-height: 1;
+  }
+
+  // 絵柄だけでは取り違えるので、文字も出す。
+  .mobile-nav-label {
+    font-size: 10px;
+    line-height: 1.2;
+  }
+
+  // --- 「その他」の引き出し ---
+  .nav-drawer-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: flex-end;
+    background: rgba(16, 22, 34, 0.45);
+  }
+
+  .nav-drawer {
+    width: 100%;
+    max-height: 70vh;
+    padding: var(--space-md) var(--space-md)
+      calc(var(--space-md) + env(safe-area-inset-bottom, 0px));
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+    background: var(--color-bg);
+    overflow-y: auto;
+  }
+
+  .nav-drawer-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+    min-height: var(--layout-touch-target);
+    padding: var(--space-sm);
+    border-radius: var(--radius-sm);
+    color: var(--color-text);
+    text-decoration: none;
+  }
+
+  .nav-drawer-item-active {
+    background: var(--color-bg-subtle);
+    font-weight: 600;
+  }
+
+  // --- ヘッダー ---
+  .header {
+    gap: var(--space-sm);
+    padding: 0 var(--space-sm);
+  }
+
+  // --- ペイン：横並びをやめ、縦に積む ---
+  //
+  // **一覧を上、詳細を下。** 390px の幅を2つで分けると、どちらも読めない。
+  // 一覧には高さの上限を置き、詳細が画面外に押し出されないようにする。
+  .panes,
+  .split-pane {
+    flex-direction: column;
+  }
+
+  .pane-list {
+    width: 100%;
+    max-height: 45vh;
+    border-right: 0;
+    border-bottom: var(--border-width) solid var(--color-border);
+    flex-shrink: 0;
+    overflow-y: auto;
+  }
+
+  .pane-main {
+    padding: var(--space-md);
+  }
+
+  .pane-title {
+    margin-bottom: var(--space-md);
+    font-size: 1.05rem;
+  }
+
+  // --- 表：横に流す ---
+  //
+  // 列を落とすと「見えていない列がある」ことに気づけない。**横スクロールに
+  // して、全部あることを分かるようにする。**
+  .table,
+  .data-table,
+  .audit-table,
+  .backup-table {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  // --- モーダル：画面いっぱいに ---
+  //
+  // 小さい枠を中央に浮かせると、周りの余白のほうが広くなる。
+  .modal {
+    width: 100%;
+    max-width: none;
+    max-height: 100%;
+    height: 100%;
+    border-radius: 0;
+  }
+
+  .modal-overlay {
+    padding: 0;
+  }
+
+  .modal-actions {
+    flex-wrap: wrap;
+  }
+
+  // --- 記入欄：横並びをやめる ---
+  //
+  // **`flex-direction` は触らない。** `.field` は元から `flex-wrap: wrap` で、
+  // そこへ `column` を足すと「列」として折り返し、2列目が右へはみ出す
+  //（実測 2026-09-20：幅326pxの選択肢が左端92pxに置かれ、右端が418pxに
+  // なった）。向きは行のまま、**中身を幅いっぱいにして自然に改行させる**。
+  .field {
+    align-items: stretch;
+  }
+
+  .field > .input,
+  .field > .btn,
+  .field > .checkbox,
+  .field > .field-inline {
+    width: 100%;
+  }
+
+  .input-wide {
+    min-width: 0;
+    max-width: none;
+  }
+
+  // --- 入り切りの印：指で押せる大きさに ---
+  //
+  // ブラウザ既定は 13px。囲みのラベルごと押せるようにしても、印そのものが
+  // 小さいと狙いが定まらない。
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 24px;
+    height: 24px;
+  }
+
+  // 囲みのラベルは2種類ある（`.checkbox` 8箇所・`.field-check` 23箇所）。
+  // **どちらも押す的なので、両方に効かせる。**
+  .checkbox,
+  .field-check {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    min-height: var(--layout-touch-target);
+  }
+
+  // 通知設定のように、表のセルへ直に置かれたチェックボックスは囲みが無い
+  // ——**印そのものが的**になる。行の高さを空けて、隣を押しにくくする。
+  .data-table td,
+  .data-table th {
+    padding-top: var(--space-sm);
+    padding-bottom: var(--space-sm);
+  }
+
+  // 押し釦は幅いっぱい。並べると1つが指の幅より狭くなる。
+  .modal-actions .btn,
+  .pane-actions .btn {
+    flex: 1 1 auto;
+    min-width: 8rem;
+  }
+}

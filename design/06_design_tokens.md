@@ -135,7 +135,7 @@
 | layout.pane2-width | 280px | 機能内リスト（ペイン2）の既定幅。240〜400px で変更可 |
 | layout.header-height | 48px | ヘッダーの高さ |
 | layout.content-max | 960px | 本文の最大幅（Wiki・メール本文） |
-| layout.min-width | 1024px | 対応する最小画面幅。未満ではペイン2を折りたたむ |
+| layout.min-width | 1024px | **広い画面での**最小幅。1023px以下では解除し、幅なりに畳む（2026-09-20） |
 | layout.row-height | 36px | 一覧の1行の高さ |
 | layout.touch-target | 32px | クリック可能領域の最小寸法 |
 

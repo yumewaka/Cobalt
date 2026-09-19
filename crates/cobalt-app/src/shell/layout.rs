@@ -12,7 +12,7 @@ use crate::components::{
 use crate::pages::notifications::{NotificationBell, NotificationPanel};
 use crate::server_fns::auth::{get_current_user, Logout};
 use crate::server_fns::views::PrincipalKind;
-use crate::shell::nav::FEATURES;
+use crate::shell::nav::{FEATURES, PRIMARY_FEATURES};
 
 /// The signed-in user, kept in context so no screen has to fetch it again.
 #[derive(Clone, Copy)]
@@ -135,8 +135,124 @@ fn ShellFrame(user: Signal<Option<CurrentUser>>) -> impl IntoView {
                     <Outlet />
                 </div>
             </div>
+            // スマホでの機能切替。縦のアイコン列は `@media` で隠れる。
+            // **`.shell` の直下に置く**——`position: fixed` で最下段に貼るので
+            // 入れ子の深さは効かないが、ペインの中に入れると画面ごとに
+            // 描き分ける羽目になる。
+            <MobileNav />
             <ToastStack />
         </div>
+    }
+}
+/// スマホでの機能切替（下部タブ）。
+///
+/// **主要4つは `Audience::Everyone` なので、誰であるかを読まずに描ける。**
+/// 読むと `<Suspense>` がもう1つ要り、この枠では「同じ資源を読む囲いを
+/// 増やすと解決しなくなる」ことが実測で出ている（`ShellFrame` の注記）。
+/// 権限で出し入れするものは「その他」の引き出しに寄せ、そちらは開いたときだけ
+/// 描くので作り直されても害が無い。
+#[component]
+fn MobileNav() -> impl IntoView {
+    let drawer = RwSignal::new(false);
+    view! {
+        <nav class="mobile-nav" aria-label="機能切替">
+            {PRIMARY_FEATURES
+                .iter()
+                .map(|feature| view! { <MobileNavEntry feature=*feature /> })
+                .collect_view()}
+            <button
+                class="mobile-nav-item"
+                aria-label="その他の機能"
+                aria-expanded=move || if drawer.get() { "true" } else { "false" }
+                on:click=move |_| drawer.update(|open| *open = !*open)
+            >
+                <span class="mobile-nav-icon" aria-hidden="true">"⋯"</span>
+                <span class="mobile-nav-label">"その他"</span>
+            </button>
+        </nav>
+
+        <Show when=move || drawer.get()>
+            <div
+                class="nav-drawer-overlay"
+                role="presentation"
+                on:click=move |_| drawer.set(false)
+            >
+                <div
+                    class="nav-drawer"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="その他の機能"
+                    on:click=|event| event.stop_propagation()
+                >
+                    <MobileDrawerEntries on_pick=Callback::new(move |()| drawer.set(false)) />
+                </div>
+            </div>
+        </Show>
+    }
+}
+
+/// 引き出しの中身。**権限で出し入れするので、ここだけが誰であるかを読む。**
+#[component]
+fn MobileDrawerEntries(on_pick: Callback<()>) -> impl IntoView {
+    let user = expect_context::<CurrentUserContext>().0;
+    view! {
+        <Suspense fallback=|| view! { <p class="muted">"読み込み中"</p> }>
+            {move || {
+                let current = user.get().and_then(|held| held.ok().flatten());
+                let scope = current.as_ref().is_some_and(|c| c.has_admin_scope);
+                let system = current.as_ref().is_some_and(|c| c.is_system_admin);
+                FEATURES
+                    .iter()
+                    .filter(|feature| feature.is_visible_to(scope, system))
+                    .map(|feature| {
+                        view! {
+                            <MobileDrawerEntry feature=*feature on_pick=on_pick />
+                        }
+                    })
+                    .collect_view()
+            }}
+        </Suspense>
+    }
+}
+
+/// 下部タブの1つ。**アイコンだけでなく文字も出す**——親指で選ぶので、
+/// 絵柄だけでは取り違える。
+#[component]
+fn MobileNavEntry(feature: crate::shell::nav::Feature) -> impl IntoView {
+    let location = use_location();
+    let is_current = move || feature.is_current(&location.pathname.get());
+    view! {
+        <A
+            href=feature.path
+            attr:class=move || {
+                if is_current() { "mobile-nav-item mobile-nav-item-active" } else { "mobile-nav-item" }
+            }
+            attr:aria-label=feature.label
+            attr:aria-current=move || if is_current() { "page" } else { "false" }
+        >
+            <span class="mobile-nav-icon" aria-hidden="true">{feature.icon}</span>
+            <span class="mobile-nav-label">{feature.label}</span>
+        </A>
+    }
+}
+
+/// 引き出しの1行。
+#[component]
+fn MobileDrawerEntry(feature: crate::shell::nav::Feature, on_pick: Callback<()>) -> impl IntoView {
+    let location = use_location();
+    let is_current = move || feature.is_current(&location.pathname.get());
+    view! {
+        <A
+            href=feature.path
+            attr:class=move || {
+                if is_current() { "nav-drawer-item nav-drawer-item-active" } else { "nav-drawer-item" }
+            }
+            attr:aria-current=move || if is_current() { "page" } else { "false" }
+            on:click=move |_| on_pick.run(())
+        >
+            <span aria-hidden="true">{feature.icon}</span>
+            <span>{feature.label}</span>
+        </A>
     }
 }
 

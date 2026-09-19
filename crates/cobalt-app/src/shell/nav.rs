@@ -120,6 +120,16 @@ pub const FEATURES: [Feature; 14] = [
     },
 ];
 
+/// スマホの下部タブに並べる4つ。
+///
+/// **どれも `Audience::Everyone` である**——権限で出し入れするものを混ぜると、
+/// 誰であるかを読まないと描けなくなる（`shell/layout.rs` の `MobileNav`）。
+/// 残りは「その他」の引き出しから選ぶ。
+///
+/// 選び方は「外出先で開く頻度」。持ち歩いて見るのは連絡と予定で、
+/// 参照や管理は机に着いてから行う。
+pub const PRIMARY_FEATURES: [Feature; 4] = [FEATURES[0], FEATURES[1], FEATURES[3], FEATURES[4]];
+
 impl Feature {
     /// Whether this entry is drawn for a viewer with these privileges.
     pub fn is_visible_to(&self, has_admin_scope: bool, is_system_admin: bool) -> bool {
