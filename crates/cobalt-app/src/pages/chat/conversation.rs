@@ -183,6 +183,16 @@ fn ConversationBody(view: ConversationView, before: RwSignal<String>) -> impl In
 
     view! {
         <header class="main-header">
+            // スマホでは一覧が隠れているので、戻る道を置く（`phone-only` は
+            // 640px 以下でだけ出る）。**ブラウザの「戻る」は使えない**
+            // ——スペースの選択は URL に入っていないため。
+            <button
+                class="btn btn-text phone-only"
+                aria-label="スペース一覧へ戻る"
+                on:click=move |_| chat.current.set(None)
+            >
+                "‹"
+            </button>
             <h2>"# " {view.space_name.clone()}</h2>
             <span class="caption">"👤" {view.member_count}</span>
             <button

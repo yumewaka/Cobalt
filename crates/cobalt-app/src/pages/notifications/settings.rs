@@ -140,25 +140,40 @@ fn Table(
                             <tr>
                                 <th scope="row">{row.label.clone()}</th>
                                 <td class="always-on" title="常に有効（変更できません）">"✓"</td>
+                                // **囲みのラベルで押す的を作る。** 印だけを
+                                // 置くと的が 24px しかなく、指では狙えない。
+                                // 中の文字は広い画面では隠す（見出しの行が
+                                // 同じことを言っているため）。読み上げは
+                                // `aria-label` が受け持つので `aria-hidden`。
                                 <td>
-                                    <input
-                                        type="checkbox"
-                                        aria-label=format!("{} のメール通知", row.label)
-                                        prop:checked=move || mail.get()
-                                        on:change=move |event| {
-                                            mail.set(event_target_checked(&event))
-                                        }
-                                    />
+                                    <label class="cell-check">
+                                        <input
+                                            type="checkbox"
+                                            aria-label=format!("{} のメール通知", row.label)
+                                            prop:checked=move || mail.get()
+                                            on:change=move |event| {
+                                                mail.set(event_target_checked(&event))
+                                            }
+                                        />
+                                        <span class="cell-check-label" aria-hidden="true">
+                                            "メール"
+                                        </span>
+                                    </label>
                                 </td>
                                 <td>
-                                    <input
-                                        type="checkbox"
-                                        aria-label=format!("{} のプッシュ通知", row.label)
-                                        prop:checked=move || push.get()
-                                        on:change=move |event| {
-                                            push.set(event_target_checked(&event))
-                                        }
-                                    />
+                                    <label class="cell-check">
+                                        <input
+                                            type="checkbox"
+                                            aria-label=format!("{} のプッシュ通知", row.label)
+                                            prop:checked=move || push.get()
+                                            on:change=move |event| {
+                                                push.set(event_target_checked(&event))
+                                            }
+                                        />
+                                        <span class="cell-check-label" aria-hidden="true">
+                                            "プッシュ"
+                                        </span>
+                                    </label>
                                 </td>
                             </tr>
                         }

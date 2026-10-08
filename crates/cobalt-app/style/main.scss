@@ -2607,3 +2607,127 @@ body {
     min-width: 8rem;
   }
 }
+
+// ---------------------------------------------------------------------------
+// 画面ごとの作り込み（スマホ）
+// ---------------------------------------------------------------------------
+
+// 広い画面では出さない。スマホでだけ現れる道（戻る釦など）に付ける。
+.phone-only {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  // --- 出し分けの道具 ---
+  .phone-only {
+    display: inline-flex;
+  }
+
+  // 一覧と詳細を1つずつ見せるための印。詳細を開いている間、一覧を畳む。
+  .phone-hidden {
+    display: none !important;
+  }
+
+  // --- Chat ---
+  //
+  // スペースを開いたら一覧は隠れる（`spaces.rs`）ので、会話は画面いっぱいを
+  // 使える。**横に並べない**——会話とスレッドを 390px で分けると、どちらも
+  // 読めない。
+  .chat-panes {
+    flex-direction: column;
+    gap: var(--space-md);
+  }
+
+  .chat-side {
+    width: 100%;
+    max-height: 50vh;
+    padding-left: 0;
+    padding-top: var(--space-md);
+    border-left: 0;
+    border-top: var(--border-width) solid var(--color-border);
+  }
+
+  // 戻る釦は見出しの左端に置く。文字を詰めて、スペース名の場所を残す。
+  .main-header > .phone-only {
+    padding: 0 var(--space-xs);
+    font-size: 1.4rem;
+    line-height: 1;
+  }
+
+  // --- 通知設定：表をやめて、1件ずつの積み上げに ---
+  //
+  // 4列を 390px に収めると、どの列の印なのか分からなくなる。**行を1枚の
+  // まとまりにして、名前と印を並べる。**
+  .notification-settings {
+    display: block;
+    white-space: normal;
+
+    thead {
+      display: none;
+    }
+
+    tbody,
+    tr,
+    th,
+    td {
+      display: block;
+    }
+
+    tr {
+      margin-bottom: var(--space-md);
+      padding: var(--space-sm);
+      border: var(--border-width) solid var(--color-border);
+      border-radius: var(--radius-sm);
+    }
+
+    th[scope="row"] {
+      margin-bottom: var(--space-xs);
+      font-weight: 600;
+      text-align: left;
+    }
+
+    // 「常に有効」の印は、何のことか分かるように言い添える。
+    .always-on::before {
+      content: "アプリ内：";
+      color: var(--color-text-muted);
+    }
+  }
+
+  // 囲みのラベルごと押せるようにする。**印だけだと的が 24px しかない。**
+  .cell-check {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-sm);
+    min-height: var(--layout-touch-target);
+    cursor: pointer;
+  }
+
+  .cell-check-label {
+    display: inline;
+  }
+
+  // --- カレンダー（月）---
+  //
+  // 7列は残す。曜日の並びは月の形そのもので、縦一列にすると別物になる。
+  // **1マスを低くして、month 全体が画面に収まるようにする。**
+  .calendar-month {
+    .calendar-day {
+      min-height: 3.2rem;
+    }
+
+    .calendar-day-body {
+      min-height: 2.2rem;
+    }
+  }
+
+  .calendar-day {
+    font-size: var(--font-caption-size);
+  }
+}
+
+// 広い画面では、列の見出しが同じことを言っている。
+.cell-check-label {
+  display: none;
+}

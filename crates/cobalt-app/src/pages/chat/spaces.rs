@@ -129,7 +129,12 @@ pub fn ChatPage() -> impl IntoView {
             // （`conversation.rs` の同じ箇所を参照）。
             {move || spaces.get().map(|loaded| match loaded {
                 Ok(rows) => view! {
-                    <aside class="pane-list">
+                    // スマホでは、スペースを開いている間だけ一覧を隠す。
+                    // 390px を2つで分けると、どちらも読めない。
+                    <aside
+                        class="pane-list"
+                        class:phone-hidden=move || chat.current.get().is_some()
+                    >
                         <SpaceList rows=rows settings_for=settings_for creating=creating />
                     </aside>
                 }.into_any(),
