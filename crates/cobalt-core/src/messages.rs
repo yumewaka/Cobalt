@@ -71,6 +71,8 @@ pub const LOGIN_LOCKED: &str = "試行回数の上限に達しました。しば
 pub const PASSWORD_MISMATCH: &str = "新しいパスワードが一致しません";
 /// 新パスワードが現在のものと同一のとき。
 pub const PASSWORD_UNCHANGED: &str = "新しいパスワードは現在のものと異なる必要があります";
+/// 個人設定でのパスワード変更で、現在のものが合わないとき（S-13-2 E-13-04）。
+pub const CURRENT_PASSWORD_WRONG: &str = "現在のパスワードが正しくありません";
 
 /// パスワードの要件を満たさないときの文言を、実際の設定値から組み立てる。
 pub fn password_policy(min_length: usize, requirements: &str) -> String {

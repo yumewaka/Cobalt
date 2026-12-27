@@ -280,7 +280,7 @@ pub async fn register_user(
 
 /// Check one of the two name halves (`design/screen_user.md` §5).
 #[cfg(feature = "ssr")]
-fn validate_name_part(label: &str, value: &str) -> Result<String, ServerFnError> {
+pub(crate) fn validate_name_part(label: &str, value: &str) -> Result<String, ServerFnError> {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed.chars().count() > 50 {
         return Err(ServerFnError::new(format!(

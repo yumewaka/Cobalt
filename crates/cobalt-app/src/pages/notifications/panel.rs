@@ -77,7 +77,7 @@ pub fn NotificationPanel(
             <header class="main-header">
                 <h2>"通知"</h2>
                 <button class="btn btn-text" on:click=read_all>"すべて既読にする"</button>
-                <a class="btn btn-icon" href="/account" title="通知設定">
+                <a class="btn btn-icon" href="/account?view=notifications" title="通知設定">
                     <span aria-hidden="true">"⚙"</span>
                 </a>
             </header>

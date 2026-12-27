@@ -1313,3 +1313,39 @@ pub struct RequestDetailView {
     pub can_withdraw: bool,
     pub is_mine: bool,
 }
+
+/// S-13-2 in one read (C-13-06〜C-13-08).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecurityInfoView {
+    pub password_min_length: usize,
+    pub password_requirements: String,
+    /// SSO is configured at all; without it the 連携 line is not drawn (§3).
+    pub sso_enabled: bool,
+    /// This session came through SSO.
+    pub signed_in_with_sso: bool,
+    /// A local password exists to change.
+    pub has_local_credential: bool,
+    pub sessions: Vec<SessionRow>,
+}
+
+/// One signed-in device (C-13-08), newest activity first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionRow {
+    pub id: String,
+    pub label: String,
+    pub remote_addr: String,
+    pub issued_label: String,
+    pub last_seen_label: String,
+    pub persistent: bool,
+    /// The session carrying this very request; it cannot be revoked here.
+    pub is_current: bool,
+}
+
+/// S-13-5, as the keys the enums serialise to (`system` / `light` / `dark`,
+/// `normal` / `compact`, `sunday` / `monday`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisplaySettingsView {
+    pub theme: String,
+    pub density: String,
+    pub week_start: String,
+}

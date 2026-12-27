@@ -5,6 +5,7 @@
 //! hiding a control in the UI is an aid, never the enforcement
 //! (`design/05_non_functional.md` §6.3).
 
+pub mod account;
 pub mod attendance;
 pub mod audit;
 pub mod auth;

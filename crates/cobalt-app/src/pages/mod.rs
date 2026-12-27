@@ -1,5 +1,6 @@
 //! One module per screen of `design/README.md`.
 
+pub mod account;
 pub mod admin;
 pub mod attendance;
 pub mod audit;

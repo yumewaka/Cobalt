@@ -7,7 +7,7 @@
 
 use leptos::prelude::*;
 
-use crate::components::{ListSkeleton, Modal, Toasts};
+use crate::components::{copy_to_clipboard, ListSkeleton, Modal, Toasts};
 use crate::server_fns::search::get_user_profile;
 
 /// The card, shown as a modal.
@@ -99,14 +99,4 @@ pub fn UserProfileCard(
             </Modal>
         </Show>
     }
-}
-
-/// Put `text` on the clipboard (`design/10_standard_ui.md` §3.3).
-fn copy_to_clipboard(text: &str) {
-    #[cfg(feature = "hydrate")]
-    if let Some(window) = web_sys::window() {
-        let _ = window.navigator().clipboard().write_text(text);
-    }
-    #[cfg(not(feature = "hydrate"))]
-    let _ = text;
 }

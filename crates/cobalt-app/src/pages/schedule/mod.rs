@@ -15,6 +15,7 @@ mod grid;
 pub use calendar::SchedulePage;
 
 use chrono::{DateTime, Datelike, Duration, TimeZone, Utc};
+use cobalt_core::models::notification::WeekStart;
 use leptos::prelude::*;
 
 /// Which span the calendar draws (C-09-02).
@@ -69,6 +70,9 @@ pub struct ScheduleState {
     /// The first day of the span being drawn, at midnight UTC.
     pub anchor: RwSignal<DateTime<Utc>>,
     pub view: RwSignal<CalendarView>,
+    /// The first column of a week (C-13-16). Monday until the signed-in
+    /// user's display setting has been read (`calendar.rs`).
+    pub week_start: RwSignal<WeekStart>,
     /// The colleagues whose calendars are overlaid (C-09-05), as user ids.
     pub overlaid: RwSignal<Vec<(String, String)>>,
     /// Which of them are ticked. Unticking hides without forgetting (E-09-13).
@@ -88,7 +92,21 @@ impl ScheduleState {
 
     /// The span currently drawn, as the server wants it.
     pub fn window(&self) -> (DateTime<Utc>, DateTime<Utc>) {
-        window_of(self.anchor.get(), self.view.get())
+        window_of(self.anchor.get(), self.view.get(), self.week_start.get())
+    }
+
+    /// The same span, read without subscribing.
+    ///
+    /// For code that runs once while a part is built. Such a part is rebuilt
+    /// by whatever reads the resource keyed on the window, so subscribing
+    /// here would only add a warning about reading outside a tracking
+    /// context (seen on every load of S-09, 2026-12-25).
+    pub fn window_untracked(&self) -> (DateTime<Utc>, DateTime<Utc>) {
+        window_of(
+            self.anchor.get_untracked(),
+            self.view.get_untracked(),
+            self.week_start.get_untracked(),
+        )
     }
 
     /// Move one span forward or back (C-09-01).
@@ -98,18 +116,23 @@ impl ScheduleState {
             CalendarView::Week => Duration::weeks(1),
             CalendarView::Day => Duration::days(1),
         };
+        let week_start = self.week_start.get_untracked();
         self.anchor.update(|at| {
             *at = if forward { *at + step } else { *at - step };
             // Keep the anchor on the first day of the span, so the grid does
             // not drift as the weeks are paged through.
-            *at = align(*at, CalendarView::Week);
+            *at = align(*at, CalendarView::Week, week_start);
         });
     }
 }
 
 /// The span a view covers, starting from its anchor.
-pub fn window_of(anchor: DateTime<Utc>, view: CalendarView) -> (DateTime<Utc>, DateTime<Utc>) {
-    let start = align(anchor, view);
+pub fn window_of(
+    anchor: DateTime<Utc>,
+    view: CalendarView,
+    week_start: WeekStart,
+) -> (DateTime<Utc>, DateTime<Utc>) {
+    let start = align(anchor, view, week_start);
     let end = match view {
         // A month view draws whole weeks, so it reaches six of them.
         CalendarView::Month => start + Duration::weeks(6),
@@ -120,18 +143,21 @@ pub fn window_of(anchor: DateTime<Utc>, view: CalendarView) -> (DateTime<Utc>, D
 }
 
 /// Move a moment back to the start of the span it belongs to.
-pub fn align(at: DateTime<Utc>, view: CalendarView) -> DateTime<Utc> {
+pub fn align(at: DateTime<Utc>, view: CalendarView, week_start: WeekStart) -> DateTime<Utc> {
     let midnight = Utc
         .with_ymd_and_hms(at.year(), at.month(), at.day(), 0, 0, 0)
         .single()
         .unwrap_or(at);
     match view {
         CalendarView::Day => midnight,
-        // Weeks begin on Monday. The week start is a display preference
-        // (S-13-5) that F-13 will supply; until then Monday is the default of
-        // `design/07_data_model.md` §9.2.
+        // Where a week begins is the display preference of S-13-5; Monday is
+        // the default of `design/07_data_model.md` §9.2.
         CalendarView::Week | CalendarView::Month => {
-            midnight - Duration::days(i64::from(midnight.weekday().num_days_from_monday()))
+            let into_week = match week_start {
+                WeekStart::Monday => midnight.weekday().num_days_from_monday(),
+                WeekStart::Sunday => midnight.weekday().num_days_from_sunday(),
+            };
+            midnight - Duration::days(i64::from(into_week))
         }
     }
 }
@@ -174,8 +200,9 @@ pub fn provide_schedule_state() {
     });
 
     provide_context(ScheduleState {
-        anchor: RwSignal::new(align(Utc::now(), CalendarView::Week)),
+        anchor: RwSignal::new(align(Utc::now(), CalendarView::Week, WeekStart::Monday)),
         view: RwSignal::new(CalendarView::Week),
+        week_start: RwSignal::new(WeekStart::Monday),
         overlaid,
         hidden,
         editing: RwSignal::new(None),
@@ -235,28 +262,47 @@ mod tests {
     #[test]
     fn a_week_begins_on_monday() {
         // 2026-08-06 is a Thursday.
-        let aligned = align(at("2026-08-06T15:30:00Z"), CalendarView::Week);
+        let aligned = align(
+            at("2026-08-06T15:30:00Z"),
+            CalendarView::Week,
+            WeekStart::Monday,
+        );
         assert_eq!(aligned, at("2026-08-03T00:00:00Z"));
     }
 
     #[test]
+    fn a_week_may_begin_on_sunday_instead() {
+        // S-13-5 C-13-16. The same Thursday, counted from the Sunday before.
+        let aligned = align(
+            at("2026-08-06T15:30:00Z"),
+            CalendarView::Week,
+            WeekStart::Sunday,
+        );
+        assert_eq!(aligned, at("2026-08-02T00:00:00Z"));
+    }
+
+    #[test]
     fn a_day_view_begins_at_midnight() {
-        let aligned = align(at("2026-08-06T15:30:00Z"), CalendarView::Day);
+        let aligned = align(
+            at("2026-08-06T15:30:00Z"),
+            CalendarView::Day,
+            WeekStart::Monday,
+        );
         assert_eq!(aligned, at("2026-08-06T00:00:00Z"));
     }
 
     #[test]
     fn each_view_covers_its_own_span() {
         let anchor = at("2026-08-06T09:00:00Z");
-        let (start, end) = window_of(anchor, CalendarView::Day);
+        let (start, end) = window_of(anchor, CalendarView::Day, WeekStart::Monday);
         assert_eq!(end - start, Duration::days(1));
 
-        let (start, end) = window_of(anchor, CalendarView::Week);
+        let (start, end) = window_of(anchor, CalendarView::Week, WeekStart::Monday);
         assert_eq!(end - start, Duration::weeks(1));
         assert_eq!(start, at("2026-08-03T00:00:00Z"));
 
         // 月表示は週単位で描くので6週ぶん。どの月も収まる。
-        let (start, end) = window_of(anchor, CalendarView::Month);
+        let (start, end) = window_of(anchor, CalendarView::Month, WeekStart::Monday);
         assert_eq!(end - start, Duration::weeks(6));
         assert_eq!(start.weekday().num_days_from_monday(), 0);
     }

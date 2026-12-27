@@ -66,7 +66,7 @@ pub fn ComparePane() -> impl IntoView {
 #[component]
 fn Rows(rows: Vec<AvailabilityRow>) -> impl IntoView {
     let schedule = use_schedule_state();
-    let (from, to) = schedule.window();
+    let (from, to) = schedule.window_untracked();
     let days = crate::pages::schedule::grid::days_between(from, to);
     let everyone: Vec<String> = rows.iter().map(|row| row.user_id.clone()).collect();
     let held = StoredValue::new(everyone);

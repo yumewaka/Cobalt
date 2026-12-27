@@ -104,13 +104,29 @@ pub fn AttendanceScreen() -> impl IntoView {
                                     "合計 " {duration(view.worked_minutes)}
                                     "　残業 " {duration(view.overtime_minutes)}
                                 </p>
-                                <ul class="plain-list">
+                                // 閾値の目安（C-18-04）は**メーター**で出す。数字の
+                                // 列だけでは何の値か分からなかった（実機 2026-12-25：
+                                // 「30時間 40時間 45時間 80時間」が説明なしに並んだ）。
+                                <p class="caption">"残業の目安（36協定・月）"</p>
+                                <ul class="plain-list threshold-list">
                                     {view.thresholds.iter().map(|mark| {
                                         let passed = mark.passed;
                                         view! {
                                             <li class:overdue=passed>
-                                                {mark.hours} "時間 "
-                                                {if passed { "⚠ 超過" } else { "" }}
+                                                <span class="threshold-label">
+                                                    {mark.hours} "時間"
+                                                </span>
+                                                <meter
+                                                    class="threshold-meter"
+                                                    min="0"
+                                                    max=(mark.hours * 60).to_string()
+                                                    value=view.overtime_minutes.to_string()
+                                                    aria-label=format!(
+                                                        "残業 {} に対する現在地",
+                                                        duration(mark.hours * 60),
+                                                    )
+                                                ></meter>
+                                                {passed.then_some("⚠ 超過")}
                                             </li>
                                         }
                                     }).collect_view()}

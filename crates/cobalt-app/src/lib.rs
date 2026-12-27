@@ -45,6 +45,7 @@ use leptos_router::path;
 use leptos_router::SsrMode;
 
 use crate::components::provide_toasts;
+use crate::pages::account::AccountPage;
 use crate::pages::admin::org::OrgAdminPage;
 use crate::pages::admin::provide_expanded_nodes;
 use crate::pages::admin::user::UserAdminPage;
@@ -54,9 +55,9 @@ use crate::pages::chat::{provide_chat_state, ChatPage};
 use crate::pages::home::HomePage;
 use crate::pages::issue::IssueScreen;
 use crate::pages::login::LoginPage;
-use crate::pages::mail::{provide_mail_state, MailAccountsPage, MailPage};
+use crate::pages::mail::{provide_mail_state, MailPage};
 use crate::pages::meeting::MeetingScreen;
-use crate::pages::notifications::{NotificationPanel, NotificationSettingsView};
+use crate::pages::notifications::NotificationPanel;
 use crate::pages::placeholder::NotFoundPage;
 use crate::pages::project::ProjectScreen;
 use crate::pages::request::RequestScreen;
@@ -136,20 +137,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("/admin/users") view=UserAdminPage />
                     // S-15。管理アイコン配下に置く（`screen_audit.md` 冒頭）。
                     <Route path=path!("/admin/audit") view=AuditPage />
-                    <Route
-                        path=path!("/account")
-                        view=|| {
-                            view! {
-                                // S-13 のうち、S-13-4（F-13）と S-13-3（F-09）が
-                                // 入っている。S-13-1・S-13-2・S-13-5 は各機能が足す。
-                                <main class="pane-main">
-                                    <h1 class="pane-title">"個人設定"</h1>
-                                    <NotificationSettingsView />
-                                    <MailAccountsPage />
-                                </main>
-                            }
-                        }
-                    />
+                    // S-13。5つのビューを1つの画面に持つ（`?view=` で開く先を指定）。
+                    <Route path=path!("/account") view=AccountPage />
                     <Route path=path!("/settings") view=SettingsPage />
                     // S-12 の全画面表示（C-12-06）。パネルと同じ部品を使う。
                     <Route

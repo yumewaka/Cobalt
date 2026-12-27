@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{OrganizationId, SessionId, UserId};
 use crate::models::common::Meta;
+use crate::models::notification::{Density, Theme, WeekStart};
 
 /// A user's local password (`design/07_data_model.md` §3.6).
 ///
@@ -104,6 +105,14 @@ pub struct CurrentUser {
     /// A temporary password is in force; only S-01-2 may be shown.
     pub must_change_password: bool,
     pub auth_method: AuthMethod,
+    /// Display preferences (S-13-5), carried here so the shell can apply the
+    /// theme and the calendar its first day without a second read.
+    #[serde(default)]
+    pub theme: Theme,
+    #[serde(default)]
+    pub density: Density,
+    #[serde(default)]
+    pub week_start: WeekStart,
 }
 
 /// An organization as referenced from the current user.

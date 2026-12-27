@@ -7,7 +7,8 @@
 use leptos::prelude::*;
 
 use crate::components::{
-    ConfirmDialog, EmptyState, ErrorState, ListSkeleton, Modal, PickerScope, Selection, Toasts,
+    copy_to_clipboard, ConfirmDialog, EmptyState, ErrorState, ListSkeleton, Modal, PickerScope,
+    Selection, Toasts,
 };
 use crate::pages::admin::org::GrantSection;
 use crate::pages::admin::{readable, AdminTabs, PickerAsk, PickerOutlet, PickerSlot};
@@ -958,14 +959,4 @@ fn RegisterUserForm(
             </button>
         </div>
     }
-}
-
-/// Put `text` on the clipboard (`design/10_standard_ui.md` §3.3).
-fn copy_to_clipboard(text: &str) {
-    #[cfg(feature = "hydrate")]
-    if let Some(window) = web_sys::window() {
-        let _ = window.navigator().clipboard().write_text(text);
-    }
-    #[cfg(not(feature = "hydrate"))]
-    let _ = text;
 }

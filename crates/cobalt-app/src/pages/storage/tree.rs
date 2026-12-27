@@ -152,8 +152,7 @@ fn TreeBranch(
                     fallback=|| view! { <span style="width: 1em"></span> }
                 >
                     <button
-                        class="btn btn-text"
-                        style="padding: 0"
+                        class="btn btn-text tree-toggle"
                         aria-label="開閉"
                         on:click=move |event: leptos::ev::MouseEvent| {
                             event.stop_propagation();

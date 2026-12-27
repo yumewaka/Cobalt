@@ -145,6 +145,7 @@ impl Db {
             .find_credential(user)
             .await?
             .is_some_and(|credential| credential.must_change);
+        let preference = self.notification_preference(user).await?;
 
         Ok(CurrentUser {
             user_id: record.id.clone(),
@@ -155,6 +156,9 @@ impl Db {
             has_admin_scope: context.has_admin_scope(),
             must_change_password,
             auth_method,
+            theme: preference.theme,
+            density: preference.density,
+            week_start: preference.week_start,
         })
     }
 

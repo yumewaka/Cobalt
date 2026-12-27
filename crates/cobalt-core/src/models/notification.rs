@@ -148,6 +148,67 @@ pub enum WeekStart {
     Monday,
 }
 
+// The three choices cross the wire as the words they serialise to, so the
+// screen (S-13-5) and the store cannot drift apart on spelling.
+impl Theme {
+    /// The key this value serialises to.
+    pub fn as_key(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    /// The inverse of [`Self::as_key`].
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "system" => Some(Self::System),
+            "light" => Some(Self::Light),
+            "dark" => Some(Self::Dark),
+            _ => None,
+        }
+    }
+}
+
+impl Density {
+    /// The key this value serialises to.
+    pub fn as_key(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Compact => "compact",
+        }
+    }
+
+    /// The inverse of [`Self::as_key`].
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "normal" => Some(Self::Normal),
+            "compact" => Some(Self::Compact),
+            _ => None,
+        }
+    }
+}
+
+impl WeekStart {
+    /// The key this value serialises to.
+    pub fn as_key(self) -> &'static str {
+        match self {
+            Self::Sunday => "sunday",
+            Self::Monday => "monday",
+        }
+    }
+
+    /// The inverse of [`Self::as_key`].
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "sunday" => Some(Self::Sunday),
+            "monday" => Some(Self::Monday),
+            _ => None,
+        }
+    }
+}
+
 /// One user's notification and display preferences
 /// (`design/07_data_model.md` §9.2). Exactly one record per user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

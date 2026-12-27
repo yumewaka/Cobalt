@@ -62,7 +62,7 @@ pub fn MailPage() -> impl IntoView {
                         <main class="pane-main">
                             <div class="state-block">
                                 <p>"メールアカウントが設定されていません"</p>
-                                <a class="btn btn-primary" href="/account">"個人設定を開く"</a>
+                                <a class="btn btn-primary" href="/account?view=mail">"個人設定を開く"</a>
                             </div>
                         </main>
                     }
@@ -192,7 +192,7 @@ fn MailSidebar(
                         view! {
                             <p class="alert alert-error" role="alert">
                                 {reason}
-                                <a class="btn btn-text" href="/account">"設定を確認"</a>
+                                <a class="btn btn-text" href="/account?view=mail">"設定を確認"</a>
                             </p>
                         }
                     })

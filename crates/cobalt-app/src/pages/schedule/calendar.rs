@@ -24,6 +24,24 @@ pub fn SchedulePage() -> impl IntoView {
     let schedule = use_schedule_state();
     let picking = RwSignal::new(false);
 
+    // 週の始まりは利用者の表示設定（S-13-5 C-13-16）。読めたら合わせ、錨も
+    // その週の頭へ揃え直す。Effect はブラウザでしか走らないので、サーバの
+    // 描画は月曜始まりのまま——水和の直後に1度だけ描き直る。
+    let user = crate::shell::use_current_user();
+    Effect::new(move |_| {
+        let Some(Ok(Some(current))) = user.get() else {
+            return;
+        };
+        if schedule.week_start.get_untracked() == current.week_start {
+            return;
+        }
+        schedule.week_start.set(current.week_start);
+        let view = schedule.view.get_untracked();
+        schedule
+            .anchor
+            .update(|at| *at = crate::pages::schedule::align(*at, view, current.week_start));
+    });
+
     view! {
         <aside class="pane-list">
             <MemberList picking=picking />
@@ -183,7 +201,13 @@ fn CalendarPane() -> impl IntoView {
                 on:click=move |_| {
                     schedule
                         .anchor
-                        .set(crate::pages::schedule::align(Utc::now(), schedule.view.get_untracked()))
+                        .set(
+                            crate::pages::schedule::align(
+                                Utc::now(),
+                                schedule.view.get_untracked(),
+                                schedule.week_start.get_untracked(),
+                            ),
+                        )
                 }
             >
                 "今日"
@@ -201,7 +225,11 @@ fn CalendarPane() -> impl IntoView {
                                     schedule
                                         .anchor
                                         .update(|at| {
-                                            *at = crate::pages::schedule::align(*at, view)
+                                            *at = crate::pages::schedule::align(
+                                                *at,
+                                                view,
+                                                schedule.week_start.get_untracked(),
+                                            )
                                         });
                                 }
                             >
@@ -246,7 +274,7 @@ fn CalendarPane() -> impl IntoView {
 #[component]
 fn Grid(blocks: Vec<CalendarBlock>) -> impl IntoView {
     let schedule = use_schedule_state();
-    let (from, to) = schedule.window();
+    let (from, to) = schedule.window_untracked();
     let columns = days_between(from, to);
     let held = StoredValue::new(blocks);
     let empty = held.get_value().is_empty();

@@ -41,6 +41,16 @@ pub fn AuthenticatedShell() -> impl IntoView {
     // 頁と一緒に届いた値を見ない。`Signal::derive` は閉包を持つだけで、読んだ
     // その場で呼ぶ（`design/HANDOFF.md` の確定事項 2026-08-29）。
     let signed_in = Signal::derive(move || user.get().and_then(|held| held.ok().flatten()));
+    // 表示設定（S-13-5）を文書の根に載せる。サーバは誰か分からないまま枠を
+    // 描くので、属性はブラウザ側で付く（E-13-17：再読み込みなしで切り替わる）。
+    Effect::new(move |_| {
+        if let Some(current) = signed_in.get() {
+            crate::pages::account::display::apply_display(
+                current.theme.as_key(),
+                current.density.as_key(),
+            );
+        }
+    });
     // 通せない相手か（未ログイン、あるいは仮パスワードのまま）。
     let turn_away = Signal::derive(move || match user.get() {
         Some(Ok(Some(current))) => current.must_change_password,

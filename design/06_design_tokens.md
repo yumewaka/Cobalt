@@ -136,8 +136,8 @@
 | layout.header-height | 48px | ヘッダーの高さ |
 | layout.content-max | 960px | 本文の最大幅（Wiki・メール本文） |
 | layout.min-width | 1024px | **広い画面での**最小幅。1023px以下では解除し、幅なりに畳む（2026-09-20） |
-| layout.row-height | 36px | 一覧の1行の高さ |
-| layout.touch-target | 32px | クリック可能領域の最小寸法 |
+| layout.row-height | 36px | 一覧の1行の高さ。表示密度「高密度」（S-13-5 C-13-15）では 28px（2026-12-25） |
+| layout.touch-target | 32px | クリック可能領域の最小寸法。「高密度」では 28px、640px 以下では 44px が優先する |
 
 ## 5. 角丸・影・線
 

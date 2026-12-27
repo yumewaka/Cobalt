@@ -296,9 +296,13 @@ fn Table(
             <span class="caption muted">
                 {format!("{first}〜{}件 / {total}件", first + shown - 1)}
             </span>
+            // **閉包の本体は `{}` で包む。** 裸の `>=` は `view!` がタグの
+            // 閉じ `>` と読み、残りの `= total on:click=…` が本文として画面に
+            // 出る（実機 2026-12-25：ページ送りの脇にコードの断片が見えていた）。
+            // `cargo check` も clippy も通る——正しい Rust ではあるため。
             <button
                 class="btn btn-text"
-                prop:disabled=move || (page.get() as usize + 1) * AUDIT_PAGE >= total
+                prop:disabled=move || { (page.get() as usize + 1) * AUDIT_PAGE >= total }
                 on:click=move |_| page.update(|at| *at += 1)
             >
                 "次へ ▶"
