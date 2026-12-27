@@ -10,7 +10,7 @@
 //! a mail attachment becomes a file cobalt holds.
 
 use axum::body::Body;
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -18,7 +18,7 @@ use cobalt_app::state::AppState;
 use cobalt_core::ids::{MailHeaderId, StorageNodeId};
 use cobalt_core::models::system::AuditCategory;
 use cobalt_db::NewAuditEntry;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::files::{attachment_disposition, caller, refuse, Caller};
 
@@ -29,7 +29,110 @@ pub fn router(state: AppState) -> axum::Router<leptos::config::LeptosOptions> {
     axum::Router::new()
         .route("/mail/attachment/{header_id}/{index}", get(download))
         .route("/mail/attachment/{header_id}/{index}/store", post(store))
+        .route("/mail/outbox", post(stage))
+        // axum は既定で本文を 2MB で切る。添付は合計 25MB まで受ける
+        // （`05_non_functional.md` §7）ので、この経路だけ枠を広げる。
+        .route_layer(DefaultBodyLimit::max(
+            usize::try_from(cobalt_core::validation::MAIL_ATTACHMENT_TOTAL_BYTES)
+                .unwrap_or(usize::MAX)
+                .saturating_add(1024 * 1024),
+        ))
         .with_state(state)
+}
+
+/// What became of one posted file.
+#[derive(Debug, Serialize)]
+struct StageOutcome {
+    name: String,
+    id: Option<String>,
+    size: Option<u64>,
+    error: Option<String>,
+}
+
+/// Put files aside for a mail being written (S-08-2 C-08-10).
+///
+/// They wait in the outbox until 送信 or 下書きに保存 takes them, or the
+/// daily sweep does. Nothing is sent from here.
+async fn stage(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    mut multipart: Multipart,
+) -> Response {
+    let caller = match caller(&state.db, &headers).await {
+        Ok(caller) => caller,
+        Err(response) => return response,
+    };
+    let mut outcomes: Vec<StageOutcome> = Vec::new();
+    loop {
+        let field = match multipart.next_field().await {
+            Ok(Some(field)) => field,
+            Ok(None) => break,
+            Err(error) => {
+                tracing::warn!(%error, "添付の受信に失敗しました");
+                outcomes.push(StageOutcome {
+                    name: String::new(),
+                    id: None,
+                    size: None,
+                    error: Some("転送に失敗しました".to_string()),
+                });
+                break;
+            }
+        };
+        let Some(name) = field.file_name().map(str::to_string) else {
+            outcomes.push(StageOutcome {
+                name: String::new(),
+                id: None,
+                size: None,
+                error: Some("ファイル名がありません".to_string()),
+            });
+            continue;
+        };
+        let content_type = field.content_type().map(str::to_string).unwrap_or_default();
+        let bytes = match field.bytes().await {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                outcomes.push(StageOutcome {
+                    name,
+                    id: None,
+                    size: None,
+                    error: Some(format!("転送に失敗しました: {error}")),
+                });
+                continue;
+            }
+        };
+        // ファイルの書き込みは塞ぐので、作業スレッドへ回す。
+        let outbox = state.outbox.clone();
+        let user = caller.user.as_str().to_string();
+        let file_name = name.clone();
+        let staged = tokio::task::spawn_blocking(move || {
+            outbox.stage(&user, &file_name, &content_type, &bytes)
+        })
+        .await;
+        match staged {
+            Ok(Ok(staged)) => outcomes.push(StageOutcome {
+                name: staged.name,
+                id: Some(staged.id),
+                size: Some(staged.size),
+                error: None,
+            }),
+            Ok(Err(error)) => outcomes.push(StageOutcome {
+                name,
+                id: None,
+                size: None,
+                error: Some(error.to_string()),
+            }),
+            Err(error) => {
+                tracing::warn!(%error, "添付の保存に失敗しました");
+                outcomes.push(StageOutcome {
+                    name,
+                    id: None,
+                    size: None,
+                    error: Some("保存に失敗しました".to_string()),
+                });
+            }
+        }
+    }
+    Json(outcomes).into_response()
 }
 
 /// Send one attachment to the reader's machine (E-08-05).

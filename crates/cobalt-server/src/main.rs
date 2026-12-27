@@ -217,6 +217,8 @@ async fn run() -> anyhow::Result<()> {
         config.encryption_key.as_str(),
         storage,
         report.storage,
+        // 送信用の添付の一時置き場。DB と同じ場所に置き、同じ容器で消える。
+        config.data_dir.join("mail-outbox"),
     );
     cobalt_app::state::install(state.clone());
 

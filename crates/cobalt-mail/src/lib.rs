@@ -17,6 +17,7 @@ mod compose;
 mod error;
 mod imap;
 mod message;
+mod outbox;
 mod pop3;
 mod render;
 mod smtp;
@@ -24,6 +25,7 @@ mod smtp;
 pub use compose::{Outgoing, OutgoingAttachment};
 pub use error::{MailError, MailResult};
 pub use message::{FetchedAttachment, FetchedMessage, HeaderSummary, RemoteFolder};
+pub use outbox::{Outbox, StagedAttachment};
 pub use render::{html_body, text_body, SafeBody};
 
 use cobalt_core::models::common::{MailProtocol, MailServerConfig};

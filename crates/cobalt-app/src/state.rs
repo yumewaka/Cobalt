@@ -15,6 +15,7 @@ use std::sync::{Arc, OnceLock};
 
 use cobalt_core::ids::ChatSpaceId;
 use cobalt_db::{Db, SecretCipher};
+use cobalt_mail::Outbox;
 use cobalt_storage::{RootStatus, StorageRoot};
 use tokio::sync::{broadcast, RwLock};
 
@@ -64,6 +65,10 @@ pub struct AppState {
     pub storage_status: Arc<RwLock<RootStatus>>,
     /// Which chat spaces have just changed (`design/09_runtime_spec.md` §4.4).
     pub chat_feed: ChatFeed,
+    /// Where attachments wait between being chosen in the compose form and
+    /// the mail going out (S-08-2 C-08-10). Under the data directory, not the
+    /// web storage: nobody browses it, and the daily sweep empties it.
+    pub outbox: Outbox,
     /// True while a restore is running (`design/09_runtime_spec.md` §8.2 step 2).
     ///
     /// Everything that writes checks this: the database is being replaced
@@ -117,6 +122,7 @@ impl AppState {
         encryption_key: impl Into<Arc<str>>,
         storage: Option<StorageRoot>,
         storage_status: RootStatus,
+        outbox_root: impl Into<std::path::PathBuf>,
     ) -> Self {
         let encryption_key: Arc<str> = encryption_key.into();
         Self {
@@ -126,6 +132,7 @@ impl AppState {
             storage: Arc::new(RwLock::new(storage)),
             storage_status: Arc::new(RwLock::new(storage_status)),
             chat_feed: ChatFeed::default(),
+            outbox: Outbox::new(outbox_root),
             maintenance: Arc::new(RwLock::new(false)),
         }
     }

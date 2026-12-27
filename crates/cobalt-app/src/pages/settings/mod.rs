@@ -10,6 +10,7 @@
 
 mod auth;
 mod backup;
+pub use backup::readable_size;
 mod meeting;
 mod notification;
 mod setup;

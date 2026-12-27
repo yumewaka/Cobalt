@@ -27,6 +27,10 @@ pub const RECURRENCE_COUNT_MAX: u32 = 500;
 /// Counted in bytes rather than characters because the limit exists to bound
 /// what is stored and sent, and a Japanese page costs three bytes a character.
 pub const WIKI_BODY_MAX_BYTES: usize = 1024 * 1024;
+/// Largest total of attachments on one outgoing mail
+/// (`design/05_non_functional.md` §7: 25MB). Shared by the compose form,
+/// the staging route and the final check before sending.
+pub const MAIL_ATTACHMENT_TOTAL_BYTES: u64 = 25 * 1024 * 1024;
 
 /// Characters a file system cannot carry in a single path segment.
 const FORBIDDEN_NAME_CHARS: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];

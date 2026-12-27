@@ -203,10 +203,11 @@ pub fn IssueForm(
                     class="input input-narrow"
                     on:change=move |event| status.set(event_target_value(&event))
                 >
+                    // 選択は閉包で読む。部品本体で `.get()` すると追跡外の読み取りに
+                    // なり、開くたびに警告が4件出ていた（実機 2026-12-27）。
                     {["open", "in_progress", "resolved", "closed"].into_iter().map(|word| {
-                        let chosen = status.get();
                         view! {
-                            <option value=word selected=chosen == word>
+                            <option value=word selected=move || status.get() == word>
                                 {match word {
                                     "in_progress" => "対応中",
                                     "resolved" => "解決済",

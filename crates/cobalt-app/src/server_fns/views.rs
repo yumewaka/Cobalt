@@ -555,6 +555,35 @@ pub struct ComposeDraft {
     pub body: String,
     /// Set when replying, so the thread can be followed by the recipient.
     pub in_reply_to: String,
+    /// Already staged in the outbox — a forward brings the original's along
+    /// (E-08-10).
+    #[serde(default)]
+    pub attachments: Vec<ComposeAttachment>,
+}
+
+/// What the compose form sends: a mail to go out, or to keep as a draft
+/// (S-08-2). One value rather than eight arguments.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct OutgoingMail {
+    pub account_id: String,
+    pub to: String,
+    pub cc: String,
+    pub bcc: String,
+    pub subject: String,
+    pub body: String,
+    /// Set when replying, so the thread can be followed by the recipient.
+    pub in_reply_to: String,
+    /// Comma-separated outbox ids of the attachments (C-08-10).
+    pub attachment_ids: String,
+}
+
+/// One attachment waiting in the outbox, as the compose form lists it
+/// (C-08-10). The bytes stay on the server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComposeAttachment {
+    pub id: String,
+    pub name: String,
+    pub size: u64,
 }
 
 /// The stored settings of one account (S-13-3).

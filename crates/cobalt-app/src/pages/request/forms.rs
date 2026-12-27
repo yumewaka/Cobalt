@@ -49,14 +49,12 @@ pub fn RequestForms() -> impl IntoView {
 
     let start_new = move |_| {
         error.set(None);
-        let first = organizations
-            .get()
-            .and_then(Result::ok)
-            .and_then(|all| all.first().map(|(id, _)| id.clone()))
-            .unwrap_or_default();
+        // 組織は下の Effect が埋める。ここで資源を読むと、一覧が届く前に
+        // 押された場合に空のまま保存へ行き、「IDの形式が正しくありません」
+        // になった（実機 2026-12-27：画面には最初の組織が選ばれて見えていた）。
         editing.set(Some(FormEdit {
             form_id: String::new(),
-            organization_id: first,
+            organization_id: String::new(),
             name: String::new(),
             kind: "general".into(),
             steps: 1,
@@ -66,6 +64,29 @@ pub fn RequestForms() -> impl IntoView {
             fields: vec![blank_field()],
         }));
     };
+
+    // 新しい様式の組織は、一覧が届き次第、最初のものにする。`<select>` が
+    // 最初の候補を選んで見せるのと同じ値を、送る側にも持たせる。
+    Effect::new(move |_| {
+        let Some(Ok(all)) = organizations.get() else {
+            return;
+        };
+        let Some((first, _)) = all.first() else {
+            return;
+        };
+        let needs_default = editing.with_untracked(|held| {
+            held.as_ref()
+                .is_some_and(|draft| draft.form_id.is_empty() && draft.organization_id.is_empty())
+        });
+        if needs_default {
+            let first = first.clone();
+            editing.update(|held| {
+                if let Some(draft) = held {
+                    draft.organization_id = first;
+                }
+            });
+        }
+    });
 
     let start_edit = move |form: &RequestFormView| {
         error.set(None);
@@ -95,6 +116,10 @@ pub fn RequestForms() -> impl IntoView {
         let Some(draft) = editing.get_untracked() else {
             return;
         };
+        if draft.form_id.is_empty() && draft.organization_id.trim().is_empty() {
+            error.set(Some("組織を選んでください".to_string()));
+            return;
+        }
         saving.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {

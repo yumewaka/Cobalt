@@ -11,6 +11,7 @@ pub mod node_picker;
 pub mod profile_card;
 pub mod state;
 pub mod toast;
+pub mod upload;
 
 pub use keys::key_of;
 pub use member_picker::{MemberPicker, PickerScope, Selection};

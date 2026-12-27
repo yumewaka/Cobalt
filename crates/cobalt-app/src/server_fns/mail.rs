@@ -12,7 +12,7 @@
 use leptos::prelude::*;
 
 use crate::server_fns::views::{
-    ComposeDraft, MailAccountForm, MailAccountRow, MailBodyView, MailRow, MailboxRow,
+    ComposeDraft, MailAccountForm, MailAccountRow, MailBodyView, MailRow, MailboxRow, OutgoingMail,
 };
 
 /// The caller's accounts, for the switcher and the settings list.
@@ -288,12 +288,12 @@ pub async fn build_reply(header_id: String, mode: String) -> Result<ComposeDraft
             in_reply_to: header.remote_uid.clone(),
             ..ComposeDraft::default()
         },
-        // 転送は宛先を空にして、件名と引用だけを引き継ぐ（E-08-10）。添付の
-        // 引き継ぎは、実体を保持しない設計では再取得が要る——引用に名前だけを
-        // 残し、必要なら送信者が付け直す。
+        // 転送は宛先を空にして、件名・引用・添付を引き継ぐ（E-08-10）。添付は
+        // いま取得したばかりの実体を送信用の置き場へ移し、控えだけを返す。
         "forward" => ComposeDraft {
             subject: prefixed(&subject, "Fwd: "),
             body: quoted,
+            attachments: stage_fetched(state(), &account.user, fetched.attachments.clone()).await?,
             ..ComposeDraft::default()
         },
         _ => ComposeDraft {
@@ -311,19 +311,22 @@ pub async fn build_reply(header_id: String, mode: String) -> Result<ComposeDraft
 /// The bytes that go out are the bytes appended to 送信済み, so the copy kept
 /// is what the recipient received.
 #[server(SendMail, "/api")]
-pub async fn send_mail(
-    account_id: String,
-    to: String,
-    cc: String,
-    bcc: String,
-    subject: String,
-    body: String,
-    in_reply_to: String,
-) -> Result<(), ServerFnError> {
+pub async fn send_mail(mail: OutgoingMail) -> Result<(), ServerFnError> {
     use crate::server_fns::guard::{require_session, state};
-    use crate::server_fns::support::{parse_id, to_server_error};
+    use crate::server_fns::support::{parse_id, split_list, to_server_error};
     use cobalt_core::ids::MailAccountId;
     use cobalt_core::models::mail::MailFolderRole;
+
+    let OutgoingMail {
+        account_id,
+        to,
+        cc,
+        bcc,
+        subject,
+        body,
+        in_reply_to,
+        attachment_ids,
+    } = mail;
 
     let session = require_session().await?;
     let app = state();
@@ -334,6 +337,10 @@ pub async fn send_mail(
         .await
         .map_err(to_server_error)?;
 
+    // 添付は置き場から読む。送れなかったら残しておき、再送信で使う。
+    let staged_ids = split_list(&attachment_ids);
+    let attachments = take_staged(app, &session.user, &staged_ids).await?;
+
     let outgoing = cobalt_mail::Outgoing {
         from_name: account.display_name.clone(),
         from_address: account.address.clone(),
@@ -342,7 +349,7 @@ pub async fn send_mail(
         bcc: split_addresses(&bcc),
         subject,
         body,
-        attachments: Vec::new(),
+        attachments,
         in_reply_to: (!in_reply_to.trim().is_empty()).then(|| in_reply_to.clone()),
     };
 
@@ -384,23 +391,29 @@ pub async fn send_mail(
         true,
     )
     .await;
+    discard_staged(app, &session.user, &staged_ids).await;
     Ok(())
 }
 
 /// Keep an unfinished mail on the server (E-08-14, E-08-15).
 #[server(SaveMailDraft, "/api")]
-pub async fn save_mail_draft(
-    account_id: String,
-    to: String,
-    cc: String,
-    bcc: String,
-    subject: String,
-    body: String,
-) -> Result<(), ServerFnError> {
+pub async fn save_mail_draft(mail: OutgoingMail) -> Result<(), ServerFnError> {
     use crate::server_fns::guard::{require_session, state};
-    use crate::server_fns::support::{parse_id, to_server_error};
+    use crate::server_fns::support::{parse_id, split_list, to_server_error};
     use cobalt_core::ids::MailAccountId;
     use cobalt_core::models::mail::MailFolderRole;
+
+    // 下書きは返信の糸を持たない（開き直したときに元のメールを指せない）。
+    let OutgoingMail {
+        account_id,
+        to,
+        cc,
+        bcc,
+        subject,
+        body,
+        attachment_ids,
+        ..
+    } = mail;
 
     let session = require_session().await?;
     let app = state();
@@ -410,6 +423,10 @@ pub async fn save_mail_draft(
         .require_own_account(&session.user, &id)
         .await
         .map_err(to_server_error)?;
+
+    // 添付は下書きの中に入れて持ち越す。置き場は送信までの間のもの。
+    let staged_ids = split_list(&attachment_ids);
+    let attachments = take_staged(app, &session.user, &staged_ids).await?;
 
     // A draft is deliberately not validated the way a send is: it is by nature
     // half-finished, and refusing to keep it would lose the writing.
@@ -421,6 +438,7 @@ pub async fn save_mail_draft(
         bcc: split_addresses(&bcc),
         subject,
         body,
+        attachments,
         ..Default::default()
     };
     let built = draft_bytes(&outgoing).map_err(|error| ServerFnError::new(error.to_string()))?;
@@ -434,6 +452,104 @@ pub async fn save_mail_draft(
         true,
     )
     .await
+    .map_err(|error| ServerFnError::new(error.to_string()))?;
+    discard_staged(app, &session.user, &staged_ids).await;
+    Ok(())
+}
+
+/// Forget staged attachments the person took off the form, or abandoned with
+/// it (C-08-10). Anything missed here is the daily sweep's.
+#[server(DiscardMailAttachments, "/api")]
+pub async fn discard_mail_attachments(attachment_ids: String) -> Result<(), ServerFnError> {
+    use crate::server_fns::guard::{require_session, state};
+    use crate::server_fns::support::split_list;
+
+    let session = require_session().await?;
+    discard_staged(state(), &session.user, &split_list(&attachment_ids)).await;
+    Ok(())
+}
+
+/// Read staged attachments for a send or a draft, off the async thread.
+#[cfg(feature = "ssr")]
+async fn take_staged(
+    app: &crate::state::AppState,
+    user: &cobalt_core::ids::UserId,
+    ids: &[String],
+) -> Result<Vec<cobalt_mail::OutgoingAttachment>, ServerFnError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let outbox = app.outbox.clone();
+    let user = user.as_str().to_string();
+    let ids = ids.to_vec();
+    tokio::task::spawn_blocking(move || outbox.take(&user, &ids))
+        .await
+        .map_err(|error| ServerFnError::new(error.to_string()))?
+        .map_err(|error| {
+            // 掃除に消された後に送信を押した、など。付け直してもらう。
+            if error.kind() == std::io::ErrorKind::NotFound {
+                ServerFnError::new("添付ファイルが見つかりません。付け直してください")
+            } else {
+                ServerFnError::new(error.to_string())
+            }
+        })
+}
+
+/// Forget staged attachments once the mail that carried them is out.
+///
+/// A failure is only logged: the mail has gone, and the sweep will get to
+/// whatever is left.
+#[cfg(feature = "ssr")]
+async fn discard_staged(
+    app: &crate::state::AppState,
+    user: &cobalt_core::ids::UserId,
+    ids: &[String],
+) {
+    if ids.is_empty() {
+        return;
+    }
+    let outbox = app.outbox.clone();
+    let user = user.as_str().to_string();
+    let ids = ids.to_vec();
+    let outcome = tokio::task::spawn_blocking(move || outbox.discard(&user, &ids))
+        .await
+        .map_err(|error| error.to_string())
+        .and_then(|result| result.map_err(|error| error.to_string()));
+    if let Err(error) = outcome {
+        tracing::warn!(%error, "送った後の添付を片付けられませんでした");
+    }
+}
+
+/// Put a received mail's attachments into the outbox for a forward (E-08-10).
+#[cfg(feature = "ssr")]
+async fn stage_fetched(
+    app: &crate::state::AppState,
+    user: &cobalt_core::ids::UserId,
+    fetched: Vec<cobalt_mail::FetchedAttachment>,
+) -> Result<Vec<crate::server_fns::views::ComposeAttachment>, ServerFnError> {
+    use crate::server_fns::views::ComposeAttachment;
+
+    if fetched.is_empty() {
+        return Ok(Vec::new());
+    }
+    let outbox = app.outbox.clone();
+    let user = user.as_str().to_string();
+    tokio::task::spawn_blocking(move || {
+        fetched
+            .into_iter()
+            .map(|part| {
+                outbox
+                    .stage(&user, &part.name, &part.content_type, &part.content)
+                    .map(|staged| ComposeAttachment {
+                        id: staged.id,
+                        name: staged.name,
+                        size: staged.size,
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()
+    })
+    .await
+    .map_err(|error| ServerFnError::new(error.to_string()))?
     .map_err(|error| ServerFnError::new(error.to_string()))
 }
 

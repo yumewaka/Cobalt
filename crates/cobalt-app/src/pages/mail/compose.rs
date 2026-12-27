@@ -6,11 +6,16 @@
 
 use leptos::prelude::*;
 
+use cobalt_core::validation::MAIL_ATTACHMENT_TOTAL_BYTES;
+
 use crate::components::{Modal, Toasts};
 use crate::pages::admin::readable;
 use crate::pages::mail::{use_mail_state, Composing};
-use crate::server_fns::mail::{build_reply, save_mail_draft, send_mail, suggest_recipients};
-use crate::server_fns::views::ComposeDraft;
+use crate::pages::settings::readable_size;
+use crate::server_fns::mail::{
+    build_reply, discard_mail_attachments, save_mail_draft, send_mail, suggest_recipients,
+};
+use crate::server_fns::views::{ComposeDraft, OutgoingMail};
 
 /// The compose form, which takes the place of the body pane.
 #[component]
@@ -53,6 +58,18 @@ fn ComposeForm(#[prop(into)] account_id: String, draft: ComposeDraft) -> impl In
     let bcc = RwSignal::new(draft.bcc.clone());
     let subject = RwSignal::new(draft.subject.clone());
     let body = RwSignal::new(draft.body.clone());
+    // 添付（C-08-10）。実体はサーバの置き場にあり、ここには控えだけを持つ。
+    let attachments = RwSignal::new(draft.attachments.clone());
+    let uploading = RwSignal::new(false);
+    let file_input = NodeRef::<leptos::html::Input>::new();
+    let attachment_ids = move || {
+        attachments
+            .get_untracked()
+            .iter()
+            .map(|held| held.id.clone())
+            .collect::<Vec<_>>()
+            .join(",")
+    };
     let sending = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
     // E-08-12: 件名が空のときだけ、送る前に一度尋ねる。
@@ -83,15 +100,16 @@ fn ComposeForm(#[prop(into)] account_id: String, draft: ComposeDraft) -> impl In
         sending.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
-            let outcome = send_mail(
-                account,
-                to.get_untracked(),
-                cc.get_untracked(),
-                bcc.get_untracked(),
-                subject.get_untracked(),
-                body.get_untracked(),
-                in_reply_to.get_value(),
-            )
+            let outcome = send_mail(OutgoingMail {
+                account_id: account,
+                to: to.get_untracked(),
+                cc: cc.get_untracked(),
+                bcc: bcc.get_untracked(),
+                subject: subject.get_untracked(),
+                body: body.get_untracked(),
+                in_reply_to: in_reply_to.get_value(),
+                attachment_ids: attachment_ids(),
+            })
             .await;
             match outcome {
                 Ok(()) => {
@@ -121,14 +139,16 @@ fn ComposeForm(#[prop(into)] account_id: String, draft: ComposeDraft) -> impl In
     let keep_draft = move || {
         let account = account.get_value();
         leptos::task::spawn_local(async move {
-            match save_mail_draft(
-                account,
-                to.get_untracked(),
-                cc.get_untracked(),
-                bcc.get_untracked(),
-                subject.get_untracked(),
-                body.get_untracked(),
-            )
+            match save_mail_draft(OutgoingMail {
+                account_id: account,
+                to: to.get_untracked(),
+                cc: cc.get_untracked(),
+                bcc: bcc.get_untracked(),
+                subject: subject.get_untracked(),
+                body: body.get_untracked(),
+                in_reply_to: String::new(),
+                attachment_ids: attachment_ids(),
+            })
             .await
             {
                 Ok(()) => {
@@ -141,10 +161,85 @@ fn ComposeForm(#[prop(into)] account_id: String, draft: ComposeDraft) -> impl In
         });
     };
 
+    // 選んだファイルを置き場へ送る（C-08-10）。合計は先に見る（§5）——送って
+    // から断られるより、選んだその場で分かるほうがよい。
+    let attach = move |_: leptos::ev::Event| {
+        #[cfg(feature = "hydrate")]
+        {
+            let Some(input) = file_input.get_untracked() else {
+                return;
+            };
+            let Some(files) = input.files() else { return };
+            if files.length() == 0 {
+                return;
+            }
+            let mut total: u64 = attachments
+                .get_untracked()
+                .iter()
+                .map(|held| held.size)
+                .sum();
+            let form = web_sys::FormData::new().expect("form data");
+            for index in 0..files.length() {
+                if let Some(file) = files.get(index) {
+                    // ファイルの大きさは整数のバイト数で、f64 で返るだけ。
+                    total += file.size() as u64;
+                    let _ = form.append_with_blob("file", &file);
+                }
+            }
+            input.set_value("");
+            if total > MAIL_ATTACHMENT_TOTAL_BYTES {
+                error.set(Some(
+                    "添付ファイルの合計サイズが上限を超えています".to_string(),
+                ));
+                return;
+            }
+            uploading.set(true);
+            leptos::task::spawn_local(async move {
+                match crate::components::upload::post_files("/mail/outbox", &form).await {
+                    Ok(outcomes) => {
+                        let mut failures = Vec::new();
+                        attachments.update(|held| {
+                            for outcome in outcomes {
+                                match (outcome.id, outcome.error) {
+                                    (Some(id), None) => {
+                                        held.push(crate::server_fns::views::ComposeAttachment {
+                                            id,
+                                            name: outcome.name,
+                                            size: outcome.size.unwrap_or_default(),
+                                        })
+                                    }
+                                    (_, reason) => failures.push(format!(
+                                        "{} を添付できませんでした: {}",
+                                        outcome.name,
+                                        reason.unwrap_or_default()
+                                    )),
+                                }
+                            }
+                        });
+                        if !failures.is_empty() {
+                            toasts.error(failures.join(" / "));
+                        }
+                    }
+                    Err(message) => toasts.error(message),
+                }
+                uploading.set(false);
+            });
+        }
+    };
+
+    // 外した添付は置き場からも消す。失敗しても掃除が拾うので、画面には出さない。
+    let detach = move |id: String| {
+        attachments.update(|held| held.retain(|kept| kept.id != id));
+        leptos::task::spawn_local(async move {
+            let _ = discard_mail_attachments(id).await;
+        });
+    };
+
     let close = move |_| {
         let untouched = to.get_untracked().trim().is_empty()
             && subject.get_untracked().trim().is_empty()
-            && body.get_untracked().trim().is_empty();
+            && body.get_untracked().trim().is_empty()
+            && attachments.get_untracked().is_empty();
         if untouched {
             mail.composing.set(None);
             return;
@@ -255,6 +350,50 @@ fn ComposeForm(#[prop(into)] account_id: String, draft: ComposeDraft) -> impl In
                 ></textarea>
             </div>
 
+            <div class="field">
+                <span class="field-label">"添付"</span>
+                <ul class="attachment-list">
+                    {move || attachments.get().into_iter().map(|held| {
+                        let id = held.id.clone();
+                        let name = held.name.clone();
+                        view! {
+                            <li>
+                                <span>{held.name.clone()}</span>
+                                <span class="caption">{readable_size(held.size)}</span>
+                                <button
+                                    class="btn btn-text"
+                                    title="外す"
+                                    aria-label=format!("{name} を外す")
+                                    on:click=move |_| detach(id.clone())
+                                >
+                                    "✕"
+                                </button>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+                <label class="btn btn-secondary">
+                    {move || if uploading.get() { "添付しています…" } else { "📎 ファイルを添付" }}
+                    <input
+                        type="file"
+                        multiple
+                        style="display: none"
+                        node_ref=file_input
+                        on:change=attach
+                    />
+                </label>
+                <span class="caption">
+                    {move || {
+                        let total: u64 = attachments.get().iter().map(|held| held.size).sum();
+                        format!(
+                            "　合計 {} / {}",
+                            readable_size(total),
+                            readable_size(MAIL_ATTACHMENT_TOTAL_BYTES)
+                        )
+                    }}
+                </span>
+            </div>
+
             <Show when=move || error.get().is_some()>
                 <div class="alert alert-error" role="alert">
                     <p>{move || error.get().unwrap_or_default()}</p>
@@ -312,6 +451,13 @@ fn ComposeForm(#[prop(into)] account_id: String, draft: ComposeDraft) -> impl In
                         class="btn btn-danger"
                         on:click=move |_| {
                             confirming_close.set(false);
+                            // 置き場の添付も要らなくなる。
+                            let ids = attachment_ids();
+                            if !ids.is_empty() {
+                                leptos::task::spawn_local(async move {
+                                    let _ = discard_mail_attachments(ids).await;
+                                });
+                            }
                             mail.composing.set(None);
                         }
                     >

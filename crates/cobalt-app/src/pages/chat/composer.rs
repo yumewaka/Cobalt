@@ -421,47 +421,8 @@ async fn send_attachments(
     space: &str,
     form: &web_sys::FormData,
 ) -> Result<Vec<(String, String)>, String> {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen_futures::JsFuture;
-
-    let window = web_sys::window().ok_or("ブラウザの状態を取得できません")?;
-    let options = web_sys::RequestInit::new();
-    options.set_method("POST");
-    options.set_body(form);
-    let request =
-        web_sys::Request::new_with_str_and_init(&format!("/chat/attach?space={space}"), &options)
-            .map_err(|_| "リクエストを組み立てられません".to_string())?;
-
-    let response = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|_| "添付に失敗しました".to_string())?
-        .dyn_into::<web_sys::Response>()
-        .map_err(|_| "応答を読み取れません".to_string())?;
-    let text = JsFuture::from(
-        response
-            .text()
-            .map_err(|_| "応答を読み取れません".to_string())?,
-    )
-    .await
-    .map_err(|_| "応答を読み取れません".to_string())?
-    .as_string()
-    .unwrap_or_default();
-
-    if !response.ok() {
-        let message = serde_json::from_str::<serde_json::Value>(&text)
-            .ok()
-            .and_then(|value| value["message"].as_str().map(str::to_string))
-            .unwrap_or_else(|| "添付に失敗しました".to_string());
-        return Err(message);
-    }
-
-    #[derive(serde::Deserialize)]
-    struct Outcome {
-        name: String,
-        id: Option<String>,
-        error: Option<String>,
-    }
-    let outcomes: Vec<Outcome> = serde_json::from_str(&text).unwrap_or_default();
+    let outcomes =
+        crate::components::upload::post_files(&format!("/chat/attach?space={space}"), form).await?;
     let failures: Vec<String> = outcomes
         .iter()
         .filter_map(|outcome| {

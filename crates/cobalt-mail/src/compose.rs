@@ -10,7 +10,7 @@ pub const SUBJECT_MAX: usize = 200;
 /// Longest body (`design/05_non_functional.md` §7).
 pub const BODY_MAX: usize = 1024 * 1024;
 /// Largest total of attachments (same).
-pub const ATTACHMENT_TOTAL_MAX: u64 = 25 * 1024 * 1024;
+pub const ATTACHMENT_TOTAL_MAX: u64 = cobalt_core::validation::MAIL_ATTACHMENT_TOTAL_BYTES;
 
 /// One file going out with a message.
 #[derive(Debug, Clone)]

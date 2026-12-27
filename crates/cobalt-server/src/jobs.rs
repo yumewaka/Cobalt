@@ -48,6 +48,11 @@ const DELIVERY_TICK: Duration = Duration::from_secs(15);
 const DELIVERY_BATCH: usize = 50;
 /// How often the configured backup time is checked (§7).
 const BACKUP_TICK: Duration = Duration::from_secs(60);
+/// How often the mail outbox is cleared of attachments nobody sent, and how
+/// long one may wait there (S-08-2 C-08-10).
+const OUTBOX_SWEEP: Duration = Duration::from_secs(60 * 60 * 24);
+const OUTBOX_KEEP: Duration = Duration::from_secs(60 * 60 * 24);
+
 /// How often the mail accounts are looked at.
 ///
 /// Each account has its own interval (§7.1, five minutes by default); this is
@@ -88,6 +93,7 @@ pub fn spawn(state: &AppState, shutdown: &watch::Receiver<bool>) {
         },
     );
     spawn_mail_fetch(state.clone(), shutdown.clone());
+    spawn_outbox_sweep(state.clone(), shutdown.clone());
     spawn_schedule_reminders(state.clone(), shutdown.clone());
     spawn_delivery(state.clone(), shutdown.clone());
     spawn_sweep(
@@ -185,6 +191,29 @@ async fn raise_issue_due(state: &AppState, issue: &cobalt_core::models::issue::I
         )
         .await
         .unwrap_or(0)
+}
+
+/// Clear attachments left in the mail outbox by a form that was closed
+/// without sending (S-08-2 C-08-10).
+fn spawn_outbox_sweep(state: AppState, mut shutdown: watch::Receiver<bool>) {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(OUTBOX_SWEEP);
+        loop {
+            tokio::select! {
+                _ = ticker.tick() => {
+                    let outbox = state.outbox.clone();
+                    let swept = tokio::task::spawn_blocking(move || outbox.sweep(OUTBOX_KEEP)).await;
+                    match swept {
+                        Ok(Ok(0)) => {}
+                        Ok(Ok(removed)) => info!(removed, "送られなかった添付を片付けました"),
+                        Ok(Err(error)) => warn!(%error, "添付の置き場を掃除できませんでした"),
+                        Err(error) => warn!(%error, "添付の置き場の掃除が中断しました"),
+                    }
+                }
+                _ = shutdown.changed() => break,
+            }
+        }
+    });
 }
 
 /// Retire recordings that have outlived their keeping time (§7).
