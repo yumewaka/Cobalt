@@ -12,8 +12,11 @@ use leptos::prelude::*;
 
 use crate::components::Toasts;
 use crate::pages::admin::readable;
+use crate::pages::request::form::FieldInputs;
 use crate::pages::request::{decision_label, status_label};
-use crate::server_fns::requests::{decide_request, get_request, withdraw_request};
+use crate::server_fns::requests::{
+    decide_request, get_request, resubmit_request, withdraw_request,
+};
 
 /// S-19-3.
 #[component]
@@ -24,6 +27,9 @@ pub fn RequestDetail(request_id: Option<String>, on_changed: Callback<()>) -> im
     let error = RwSignal::new(None::<String>);
     let acting = RwSignal::new(false);
     let revision = RwSignal::new(0_u32);
+    // 差し戻された申請を直している間（E-19-07）。
+    let editing = RwSignal::new(false);
+    let entered = RwSignal::new(std::collections::BTreeMap::<String, String>::new());
 
     let request = Resource::new(
         move || (request_id.clone(), revision.get()),
@@ -46,6 +52,28 @@ pub fn RequestDetail(request_id: Option<String>, on_changed: Callback<()>) -> im
                 Ok(()) => {
                     comment.set(String::new());
                     toasts.success(cobalt_core::messages::SAVED);
+                    revision.update(|value| *value += 1);
+                    on_changed.run(());
+                }
+                Err(failure) => error.set(Some(readable(&failure))),
+            }
+            acting.set(false);
+        });
+    };
+
+    let resubmit = move || {
+        let Some(id) = chosen.get_value() else {
+            return;
+        };
+        acting.set(true);
+        error.set(None);
+        let payload =
+            serde_json::to_string(&entered.get_untracked()).unwrap_or_else(|_| "{}".into());
+        leptos::task::spawn_local(async move {
+            match resubmit_request(id, payload).await {
+                Ok(()) => {
+                    toasts.success("出し直しました");
+                    editing.set(false);
                     revision.update(|value| *value += 1);
                     on_changed.run(());
                 }
@@ -82,6 +110,9 @@ pub fn RequestDetail(request_id: Option<String>, on_changed: Callback<()>) -> im
                 }.into_any(),
                 Ok(Some(view)) => {
                     let can_decide = view.can_decide;
+                    let can_edit = view.can_edit;
+                    let edit_fields = StoredValue::new(view.fields.clone());
+                    let edit_values = StoredValue::new(view.values.clone());
                     let can_withdraw = view.can_withdraw;
                     view! {
                         <header class="main-header">
@@ -167,6 +198,40 @@ pub fn RequestDetail(request_id: Option<String>, on_changed: Callback<()>) -> im
                                     prop:disabled=move || acting.get()
                                     on:click=move |_| decide("reject")
                                 >"却下"</button>
+                            </div>
+                        </Show>
+
+                        // 差し戻された申請は、申請者が直してその段から出し直す（E-19-07）。
+                        <Show when=move || can_edit && !editing.get()>
+                            <div class="dialog-actions">
+                                <button
+                                    class="btn btn-primary btn-small"
+                                    on:click=move |_| {
+                                        entered.set(edit_values.get_value().into_iter().collect());
+                                        editing.set(true);
+                                    }
+                                >
+                                    "直して出し直す"
+                                </button>
+                            </div>
+                        </Show>
+                        <Show when=move || can_edit && editing.get()>
+                            <FieldInputs fields=edit_fields.get_value() entered=entered />
+                            <div class="dialog-actions">
+                                <button
+                                    class="btn btn-secondary"
+                                    prop:disabled=move || acting.get()
+                                    on:click=move |_| editing.set(false)
+                                >
+                                    "やめる"
+                                </button>
+                                <button
+                                    class="btn btn-primary"
+                                    prop:disabled=move || acting.get()
+                                    on:click=move |_| resubmit()
+                                >
+                                    "出し直す"
+                                </button>
                             </div>
                         </Show>
 

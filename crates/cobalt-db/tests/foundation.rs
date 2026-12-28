@@ -326,6 +326,63 @@ async fn a_grant_expands_down_the_department_tree() {
 }
 
 #[tokio::test]
+async fn the_people_administering_a_department_come_from_both_kinds_of_grant() {
+    // 申請の承認者と残業超過の通知先は、この問い合わせで決まる。保持者の形を
+    // 読み違えると空になり、申請は「承認者が決まりません」で一件も出せない
+    // （実機 2026-12-28）。
+    let (_dir, db) = temp_db().await;
+    db.bootstrap(&known_admin()).await.unwrap();
+
+    let org = organization(&db, "やまと商事").await;
+    let sales = department(&db, &org.id, "営業部", None).await;
+    let general = department(&db, &org.id, "総務部", None).await;
+
+    let manager = user(&db, "manager@cobalt.test", &org.id, Some(&general.id)).await;
+    let clerk = user(&db, "clerk@cobalt.test", &org.id, Some(&general.id)).await;
+    let seller = user(&db, "seller@cobalt.test", &org.id, Some(&sales.id)).await;
+
+    // 本人に直接。
+    db.create_admin_grant(&AdminGrant {
+        id: AdminGrantId::generate(),
+        holder: PrincipalRef::User(manager.id.clone()),
+        target_department: sales.id.clone(),
+        include_descendants: true,
+        meta: meta(),
+    })
+    .await
+    .expect("user grant");
+    // 部署に。総務部の全員に及ぶ。
+    db.create_admin_grant(&AdminGrant {
+        id: AdminGrantId::generate(),
+        holder: PrincipalRef::Department(general.id.clone()),
+        target_department: sales.id.clone(),
+        include_descendants: false,
+        meta: meta(),
+    })
+    .await
+    .expect("department grant");
+
+    let holders = db.users_administering(&sales.id).await.expect("holders");
+    assert!(holders.contains(&manager.id), "直接の付与が数えられる");
+    assert!(
+        holders.contains(&clerk.id),
+        "部署に付いた権限は所属者に及ぶ"
+    );
+    assert!(
+        !holders.contains(&seller.id),
+        "権限の無い営業部員は入らない"
+    );
+    assert_eq!(holders.len(), 2, "同じ人は一度だけ");
+    assert!(
+        db.users_administering(&general.id)
+            .await
+            .expect("holders")
+            .is_empty(),
+        "誰も権限を持たない部署は空"
+    );
+}
+
+#[tokio::test]
 async fn a_grant_held_by_a_department_is_inherited_and_bounded_by_membership() {
     let (_dir, db) = temp_db().await;
     db.bootstrap(&known_admin()).await.unwrap();

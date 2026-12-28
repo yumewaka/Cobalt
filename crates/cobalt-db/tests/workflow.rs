@@ -7,10 +7,10 @@
 //! form leaves the requests already travelling alone.
 
 use chrono::{NaiveDate, Utc};
-use cobalt_core::ids::{AffiliationId, DepartmentId, OrganizationId, UserId};
-use cobalt_core::models::common::{ActorRef, Meta};
-use cobalt_core::models::org::{Affiliation, Organization, User};
-use cobalt_core::models::request::{FieldType, FormField, FormKind};
+use cobalt_core::ids::{AdminGrantId, AffiliationId, DepartmentId, OrganizationId, UserId};
+use cobalt_core::models::common::{ActorRef, Meta, PrincipalRef};
+use cobalt_core::models::org::{AdminGrant, Affiliation, Department, Organization, User};
+use cobalt_core::models::request::{FieldType, FormField, FormKind, RequestStatus, StepDecision};
 use cobalt_db::{Db, FormDraft};
 
 /// A database in a directory that disappears with the test.
@@ -42,6 +42,27 @@ async fn organization(db: &Db, name: &str) -> Organization {
         .await
         .expect("create organization");
     organization
+}
+
+async fn department(
+    db: &Db,
+    organization: &OrganizationId,
+    name: &str,
+    parent: Option<&DepartmentId>,
+) -> Department {
+    let department = Department {
+        id: DepartmentId::generate(),
+        organization: organization.clone(),
+        name: name.to_string(),
+        parent: parent.cloned(),
+        mailing_list: None,
+        extra_info: None,
+        meta: meta(),
+    };
+    db.create_department(&department)
+        .await
+        .expect("create department");
+    department
 }
 
 async fn user(
@@ -318,4 +339,174 @@ async fn one_person_cannot_touch_another_persons_delegation() {
     assert_eq!(db.delegates_of(&owner.id).await.unwrap().len(), 1);
 
     assert!(db.list_delegations(&stranger.id).await.unwrap().is_empty());
+}
+
+// --- 経路 ------------------------------------------------------------------
+
+#[tokio::test]
+async fn a_submission_routes_to_whoever_administers_the_applicants_department() {
+    // 承認者は人が選ばず、所属部署に管理権限を持つ人から導く（09 §13.1）。
+    // この段を通す試験が無かったため、保持者を読めない誤りに4か月気づけず、
+    // 申請は一件も提出できなかった（実機 2026-12-28）。
+    let (_dir, db) = temp_db().await;
+    let org = organization(&db, "やまと商事").await;
+    let sales = department(&db, &org.id, "営業部", None).await;
+    let general = department(&db, &org.id, "総務部", None).await;
+    let applicant = user(&db, "a@cobalt.test", &org.id, Some(&sales.id)).await;
+    let lonely = user(&db, "c@cobalt.test", &org.id, Some(&general.id)).await;
+    let manager = user(&db, "b@cobalt.test", &org.id, None).await;
+    db.create_admin_grant(&AdminGrant {
+        id: AdminGrantId::generate(),
+        holder: PrincipalRef::User(manager.id.clone()),
+        target_department: sales.id.clone(),
+        include_descendants: true,
+        meta: meta(),
+    })
+    .await
+    .expect("grant");
+
+    let mut draft = leave_draft();
+    draft.name = "一般申請".to_string();
+    draft.kind = FormKind::General;
+    draft.fields = vec![FormField {
+        key: "reason".to_string(),
+        label: "理由".to_string(),
+        field_type: FieldType::Text,
+        required: true,
+        choices: Vec::new(),
+        order: 1,
+    }];
+    let form = db
+        .save_request_form(&manager.id, org.id.clone(), None, &draft)
+        .await
+        .expect("form");
+    let values = std::collections::BTreeMap::from([("reason".to_string(), "検証".to_string())]);
+
+    // 権限者のいない部署からは出せない。黙って誰かへ回さない。
+    let refused = db
+        .submit_request(&lonely.id, &form.id, values.clone())
+        .await
+        .expect_err("no approver");
+    assert!(
+        refused.to_string().contains("承認者が決まりません"),
+        "the refusal names the cause: {refused}"
+    );
+
+    let request = db
+        .submit_request(&applicant.id, &form.id, values)
+        .await
+        .expect("submit");
+    assert_eq!(request.status, RequestStatus::Pending);
+    assert_eq!(request.steps.len(), 1, "1段の様式は1段の経路");
+    assert_eq!(request.steps[0].candidates, vec![manager.id.clone()]);
+
+    let decided = db
+        .decide_request(
+            &manager.id,
+            &request.id,
+            StepDecision::Approved,
+            "確認しました",
+        )
+        .await
+        .expect("approve");
+    assert_eq!(decided.status, RequestStatus::Approved);
+}
+
+#[tokio::test]
+async fn a_returned_request_is_corrected_by_the_applicant_and_resumes_the_same_step() {
+    // E-19-07：差し戻されたら申請者が直して出し直し、その段からやり直す。
+    let (_dir, db) = temp_db().await;
+    let org = organization(&db, "やまと商事").await;
+    let sales = department(&db, &org.id, "営業部", None).await;
+    let applicant = user(&db, "a@cobalt.test", &org.id, Some(&sales.id)).await;
+    let manager = user(&db, "b@cobalt.test", &org.id, None).await;
+    db.create_admin_grant(&AdminGrant {
+        id: AdminGrantId::generate(),
+        holder: PrincipalRef::User(manager.id.clone()),
+        target_department: sales.id.clone(),
+        include_descendants: true,
+        meta: meta(),
+    })
+    .await
+    .expect("grant");
+    let mut draft = leave_draft();
+    draft.name = "一般申請".to_string();
+    draft.kind = FormKind::General;
+    draft.fields = vec![FormField {
+        key: "reason".to_string(),
+        label: "理由".to_string(),
+        field_type: FieldType::Text,
+        required: true,
+        choices: Vec::new(),
+        order: 1,
+    }];
+    let form = db
+        .save_request_form(&manager.id, org.id.clone(), None, &draft)
+        .await
+        .expect("form");
+    let values =
+        |text: &str| std::collections::BTreeMap::from([("reason".to_string(), text.to_string())]);
+
+    let request = db
+        .submit_request(&applicant.id, &form.id, values("最初の記載"))
+        .await
+        .expect("submit");
+    let returned = db
+        .decide_request(
+            &manager.id,
+            &request.id,
+            StepDecision::Returned,
+            "記載を直してください",
+        )
+        .await
+        .expect("return");
+    assert_eq!(
+        returned.status,
+        RequestStatus::Pending,
+        "差し戻しは状態にしない（§13.2）"
+    );
+    assert!(returned.sent_back());
+    assert!(
+        !returned.awaits(&manager.id),
+        "直されるまで承認者の番ではない"
+    );
+    assert!(
+        db.requests_awaiting(&manager.id)
+            .await
+            .expect("awaiting")
+            .is_empty(),
+        "承認待ちの一覧にも出ない"
+    );
+
+    // 承認者は出し直せない。直すのは申請者だけ。
+    db.resubmit_request(&manager.id, &request.id, values("勝手に直す"))
+        .await
+        .expect_err("not the applicant");
+    // 必須が空なら出し直せない。
+    db.resubmit_request(&applicant.id, &request.id, values(""))
+        .await
+        .expect_err("required field");
+
+    let resubmitted = db
+        .resubmit_request(&applicant.id, &request.id, values("直した記載"))
+        .await
+        .expect("resubmit");
+    assert_eq!(
+        resubmitted.values.get("reason").map(String::as_str),
+        Some("直した記載")
+    );
+    assert!(!resubmitted.sent_back());
+    assert!(resubmitted.awaits(&manager.id), "同じ段からやり直す");
+    assert_eq!(resubmitted.steps[0].decision, StepDecision::Pending);
+
+    // 動き出した申請は、もう直せない。
+    db.resubmit_request(&applicant.id, &request.id, values("二度目"))
+        .await
+        .expect_err("no longer editable");
+
+    let approved = db
+        .decide_request(&manager.id, &request.id, StepDecision::Approved, "")
+        .await
+        .expect("approve");
+    assert_eq!(approved.status, RequestStatus::Approved);
 }

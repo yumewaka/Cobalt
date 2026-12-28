@@ -74,7 +74,8 @@ pub fn RequestForms() -> impl IntoView {
         let Some((first, _)) = all.first() else {
             return;
         };
-        let needs_default = editing.with_untracked(|held| {
+        // 編集の開始も追う。一覧が先に届いていて、後から＋様式を押す順のほうが多い。
+        let needs_default = editing.with(|held| {
             held.as_ref()
                 .is_some_and(|draft| draft.form_id.is_empty() && draft.organization_id.is_empty())
         });

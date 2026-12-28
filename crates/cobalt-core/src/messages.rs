@@ -233,6 +233,8 @@ pub const REQUEST_NO_APPROVER: &str =
     "承認者が決まりません。所属部署または管理権限の設定を確認してください";
 /// 既に決着している申請への操作。
 pub const REQUEST_ALREADY_SETTLED: &str = "この申請は既に決着しています";
+/// 差し戻されていない申請を出し直そうとしたとき（E-19-07）。
+pub const REQUEST_NOT_RETURNED: &str = "差し戻された申請だけを直して出し直せます";
 /// 却下・差し戻しに理由が無い。
 pub const DECISION_REASON_REQUIRED: &str = "理由を入力してください";
 /// 項目のキーに使えない字が混じっている。値の対応づけの鍵になるため。

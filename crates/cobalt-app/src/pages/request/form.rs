@@ -11,6 +11,7 @@ use leptos::prelude::*;
 use crate::components::Toasts;
 use crate::pages::admin::readable;
 use crate::server_fns::requests::{get_form_fields, list_request_forms, submit_request};
+use crate::server_fns::views::FormFieldView;
 
 /// S-19-3（新規）.
 #[component]
@@ -93,91 +94,7 @@ pub fn NewRequest(on_submitted: Callback<String>) -> impl IntoView {
                     Err(failure) => view! {
                         <p class="alert alert-error">{readable(&failure)}</p>
                     }.into_any(),
-                    Ok(all) => view! {
-                        {all.into_iter().map(|field| {
-                            let key = field.key.clone();
-                            let required = field.required;
-                            let label = field.label.clone();
-                            match field.field_type.as_str() {
-                                "date_range" => {
-                                    let from_key = key.clone();
-                                    let to_key = key.clone();
-                                    view! {
-                                        <div class="field">
-                                            <label class="field-label">
-                                                {label} {required.then_some(" *")}
-                                            </label>
-                                            <input
-                                                class="input input-narrow"
-                                                type="date"
-                                                on:input=move |event| set_range(
-                                                    entered, &from_key, true, &event_target_value(&event),
-                                                )
-                                            />
-                                            " 〜 "
-                                            <input
-                                                class="input input-narrow"
-                                                type="date"
-                                                on:input=move |event| set_range(
-                                                    entered, &to_key, false, &event_target_value(&event),
-                                                )
-                                            />
-                                        </div>
-                                    }.into_any()
-                                }
-                                "choice" => {
-                                    let pick_key = key.clone();
-                                    view! {
-                                        <div class="field">
-                                            <label class="field-label">
-                                                {label} {required.then_some(" *")}
-                                            </label>
-                                            <select
-                                                class="input"
-                                                on:change=move |event| entered.update(|held| {
-                                                    held.insert(
-                                                        pick_key.clone(),
-                                                        event_target_value(&event),
-                                                    );
-                                                })
-                                            >
-                                                <option value="">"—"</option>
-                                                {field.choices.into_iter().map(|choice| {
-                                                    let label = choice.clone();
-                                                    view! { <option value=choice>{label}</option> }
-                                                }).collect_view()}
-                                            </select>
-                                        </div>
-                                    }.into_any()
-                                }
-                                other => {
-                                    let text_key = key.clone();
-                                    let input_type = match other {
-                                        "number" => "number",
-                                        "date" => "date",
-                                        _ => "text",
-                                    };
-                                    view! {
-                                        <div class="field">
-                                            <label class="field-label">
-                                                {label} {required.then_some(" *")}
-                                            </label>
-                                            <input
-                                                class="input"
-                                                type=input_type
-                                                on:input=move |event| entered.update(|held| {
-                                                    held.insert(
-                                                        text_key.clone(),
-                                                        event_target_value(&event),
-                                                    );
-                                                })
-                                            />
-                                        </div>
-                                    }.into_any()
-                                }
-                            }
-                        }).collect_view()}
-                    }.into_any(),
+                    Ok(all) => view! { <FieldInputs fields=all entered=entered /> }.into_any(),
                 })}
             </Suspense>
 
@@ -191,6 +108,125 @@ pub fn NewRequest(on_submitted: Callback<String>) -> impl IntoView {
             </div>
         </section>
     }
+}
+
+/// The inputs of one form, drawn from its definition (C-19-03).
+///
+/// Shared by a new request and a returned one being corrected (E-19-07):
+/// `entered` starts empty for the first and with the earlier values for the
+/// second, and every input shows what it holds.
+#[component]
+pub fn FieldInputs(
+    fields: Vec<FormFieldView>,
+    entered: RwSignal<std::collections::BTreeMap<String, String>>,
+) -> impl IntoView {
+    let value_of = move |key: &str| entered.with(|held| held.get(key).cloned().unwrap_or_default());
+    fields
+        .into_iter()
+        .map(|field| {
+            let key = field.key.clone();
+            let required = field.required;
+            let label = field.label.clone();
+            match field.field_type.as_str() {
+                "date_range" => {
+                    let from_key = key.clone();
+                    let to_key = key.clone();
+                    let shown_from = key.clone();
+                    let shown_to = key.clone();
+                    view! {
+                        <div class="field">
+                            <label class="field-label">
+                                {label} {required.then_some(" *")}
+                            </label>
+                            <input
+                                class="input input-narrow"
+                                type="date"
+                                prop:value=move || range_half(&value_of(&shown_from), true)
+                                on:input=move |event| set_range(
+                                    entered, &from_key, true, &event_target_value(&event),
+                                )
+                            />
+                            " 〜 "
+                            <input
+                                class="input input-narrow"
+                                type="date"
+                                prop:value=move || range_half(&value_of(&shown_to), false)
+                                on:input=move |event| set_range(
+                                    entered, &to_key, false, &event_target_value(&event),
+                                )
+                            />
+                        </div>
+                    }
+                        .into_any()
+                }
+                "choice" => {
+                    let pick_key = key.clone();
+                    let shown_empty = key.clone();
+                    view! {
+                        <div class="field">
+                            <label class="field-label">
+                                {label} {required.then_some(" *")}
+                            </label>
+                            <select
+                                class="input"
+                                on:change=move |event| entered.update(|held| {
+                                    held.insert(pick_key.clone(), event_target_value(&event));
+                                })
+                            >
+                                <option value="" selected=move || value_of(&shown_empty).is_empty()>
+                                    "—"
+                                </option>
+                                {field.choices.into_iter().map(|choice| {
+                                    let label = choice.clone();
+                                    let this = choice.clone();
+                                    let shown = key.clone();
+                                    view! {
+                                        <option value=choice selected=move || value_of(&shown) == this>
+                                            {label}
+                                        </option>
+                                    }
+                                }).collect_view()}
+                            </select>
+                        </div>
+                    }
+                        .into_any()
+                }
+                other => {
+                    let text_key = key.clone();
+                    let shown = key.clone();
+                    let input_type = match other {
+                        "number" => "number",
+                        "date" => "date",
+                        _ => "text",
+                    };
+                    view! {
+                        <div class="field">
+                            <label class="field-label">
+                                {label} {required.then_some(" *")}
+                            </label>
+                            <input
+                                class="input"
+                                type=input_type
+                                prop:value=move || value_of(&shown)
+                                on:input=move |event| entered.update(|held| {
+                                    held.insert(text_key.clone(), event_target_value(&event));
+                                })
+                            />
+                        </div>
+                    }
+                        .into_any()
+                }
+            }
+        })
+        .collect_view()
+}
+
+/// One half of a `<from>/<to>` range.
+fn range_half(joined: &str, from: bool) -> String {
+    let mut parts = joined.splitn(2, '/');
+    let first = parts.next().unwrap_or_default();
+    let second = parts.next().unwrap_or_default();
+    if from { first } else { second }.to_string()
 }
 
 /// Hold a range as `<from>/<to>` in one value.

@@ -82,7 +82,7 @@ pub async fn notify_decided(db: &Db, request: &Request, actor: &UserId, outcome:
 /// Propagates a database failure while resolving names.
 pub async fn row_view(db: &Db, request: &Request) -> Result<RequestRowView, ServerFnError> {
     use crate::server_fns::support::actor_label;
-    use cobalt_core::models::request::{RequestStatus, StepDecision};
+    use cobalt_core::models::request::RequestStatus;
 
     let waiting_on = match request.awaiting() {
         Some(step) => {
@@ -97,11 +97,7 @@ pub async fn row_view(db: &Db, request: &Request) -> Result<RequestRowView, Serv
 
     // 差し戻しは状態ではない（§13.2）。一覧では見分けたいので、
     // 段の記録から読み取って別の言葉にする。
-    let sent_back = request.status == RequestStatus::Pending
-        && request
-            .steps
-            .iter()
-            .any(|step| step.decision == StepDecision::Returned);
+    let sent_back = request.sent_back();
 
     Ok(RequestRowView {
         request_id: request.id.as_str().to_string(),

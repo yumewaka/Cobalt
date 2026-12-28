@@ -17,7 +17,7 @@ use chrono::{NaiveDate, Utc};
 use cobalt_core::ids::{AttendanceId, OrganizationId, UserId};
 use cobalt_core::messages;
 use cobalt_core::models::attendance::{Attendance, AttendanceStatus, WorkDetail, WorkKind};
-use cobalt_core::models::common::{ActorRef, Meta};
+use cobalt_core::models::common::{ActorRef, Meta, PrincipalRef};
 use cobalt_core::overtime::{Standard, WorkedDay};
 
 use crate::error::{DbError, DbResult};
@@ -364,29 +364,30 @@ impl Db {
 
         let mut out = Vec::new();
         for row in rows {
-            let holder = row.get("holder");
-            if let Some(user) = holder
-                .and_then(|value| value.get("user"))
-                .and_then(|value| value.as_str())
-                .and_then(|raw| UserId::parse(raw).ok())
-            {
-                if !out.contains(&user) {
-                    out.push(user);
+            // **保持者は `PrincipalRef` の形（`{"kind": …, "ref": …}`）で読む。**
+            // 以前は `holder.user`／`holder.department` を見ていたが、そんな鍵は
+            // 無く、保持者は常に空だった。申請の承認者が一度も決まらず、残業超過の
+            // 通知先も空だった（実機 2026-12-28）。型のまま読めば、形が変わっても
+            // ここは追従する。
+            let holder: Option<PrincipalRef> = row
+                .get("holder")
+                .cloned()
+                .and_then(|value| serde_json::from_value(value).ok());
+            match holder {
+                Some(PrincipalRef::User(user)) => {
+                    if !out.contains(&user) {
+                        out.push(user);
+                    }
                 }
-                continue;
-            }
-            // 部署に付いた権限は、その部署の全員に及ぶ（継承）。
-            let Some(held_by) = holder
-                .and_then(|value| value.get("department"))
-                .and_then(|value| value.as_str())
-                .and_then(|raw| cobalt_core::ids::DepartmentId::parse(raw).ok())
-            else {
-                continue;
-            };
-            for affiliation in self.list_affiliations_of_department(&held_by).await? {
-                if !out.contains(&affiliation.user) {
-                    out.push(affiliation.user);
+                // 部署に付いた権限は、その部署の全員に及ぶ（継承）。
+                Some(PrincipalRef::Department(held_by)) => {
+                    for affiliation in self.list_affiliations_of_department(&held_by).await? {
+                        if !out.contains(&affiliation.user) {
+                            out.push(affiliation.user);
+                        }
+                    }
                 }
+                Some(PrincipalRef::Organization(_)) | None => {}
             }
         }
         Ok(out)

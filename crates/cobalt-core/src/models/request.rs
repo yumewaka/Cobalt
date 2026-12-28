@@ -236,10 +236,30 @@ impl Request {
     }
 
     /// Whether this person is one of the candidates of the waiting step.
+    ///
+    /// Not while it has been sent back: then it is the applicant's turn, and
+    /// the step reopens when they resubmit (E-19-07). Without this an approver
+    /// could approve the uncorrected content, and the request would sit in
+    /// their list as if it were waiting on them.
     #[must_use]
     pub fn awaits(&self, user: &UserId) -> bool {
-        self.awaiting()
-            .is_some_and(|step| step.candidates.contains(user))
+        !self.sent_back()
+            && self
+                .awaiting()
+                .is_some_and(|step| step.candidates.contains(user))
+    }
+
+    /// Whether some step sent it back and the applicant has not resubmitted.
+    ///
+    /// Not a state of its own (`design/09_runtime_spec.md` §13.2), so it is
+    /// read off the steps.
+    #[must_use]
+    pub fn sent_back(&self) -> bool {
+        self.status == RequestStatus::Pending
+            && self
+                .steps
+                .iter()
+                .any(|step| step.decision == StepDecision::Returned)
     }
 
     /// Whether this person can see the request at all
@@ -260,11 +280,26 @@ impl Request {
     pub fn editable(&self) -> bool {
         match self.status {
             RequestStatus::Draft => true,
-            RequestStatus::Pending => self
-                .steps
-                .iter()
-                .any(|step| step.decision == StepDecision::Returned),
+            RequestStatus::Pending => self.sent_back(),
             _ => false,
+        }
+    }
+
+    /// Reopen the route from the waiting step, after the applicant corrected
+    /// a returned request (E-19-07).
+    ///
+    /// 「その段からやり直す」 (`design/09_runtime_spec.md` §13.2): the step that
+    /// sent it back and any step after it forget their decision; the steps
+    /// before it stand.
+    pub fn reopen_from_current_step(&mut self) {
+        let current = self.current_step;
+        for step in self.steps.iter_mut().filter(|step| step.order >= current) {
+            step.decision = StepDecision::Pending;
+            step.decided_by = None;
+            step.on_behalf_of = None;
+            step.decided_at = None;
+            step.comment.clear();
+            step.skipped_reason.clear();
         }
     }
 }
@@ -332,6 +367,47 @@ mod tests {
             decided_at: None,
             meta: Meta::created(ActorRef::System, Utc::now()),
         }
+    }
+
+    #[test]
+    fn a_returned_request_waits_on_the_applicant_until_resubmitted() {
+        let approver = UserId::generate();
+        let mut sent_back = request(
+            RequestStatus::Pending,
+            1,
+            vec![step(1, vec![approver.clone()], StepDecision::Returned)],
+        );
+        assert!(sent_back.sent_back());
+        assert!(sent_back.editable(), "差し戻された直後は直せる（§13.3）");
+        assert!(
+            !sent_back.awaits(&approver),
+            "差し戻した側の番ではない。出し直すまで待つ"
+        );
+
+        sent_back.reopen_from_current_step();
+        assert!(!sent_back.sent_back());
+        assert!(!sent_back.editable(), "出し直したら、また動かせない");
+        assert!(sent_back.awaits(&approver), "同じ段からやり直す");
+    }
+
+    #[test]
+    fn reopening_keeps_the_steps_already_passed() {
+        let first = UserId::generate();
+        let second = UserId::generate();
+        let mut returned_at_second = request(
+            RequestStatus::Pending,
+            // 2段目で差し戻され、current_step は1つ前へ戻っている（§13.2）。
+            1,
+            vec![
+                step(1, vec![first.clone()], StepDecision::Approved),
+                step(2, vec![second.clone()], StepDecision::Returned),
+            ],
+        );
+        returned_at_second.reopen_from_current_step();
+        assert_eq!(returned_at_second.steps[0].decision, StepDecision::Pending);
+        assert_eq!(returned_at_second.steps[1].decision, StepDecision::Pending);
+        assert!(returned_at_second.awaits(&first), "戻った段からやり直す");
+        assert!(!returned_at_second.awaits(&second));
     }
 
     #[test]

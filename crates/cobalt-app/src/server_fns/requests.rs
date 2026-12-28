@@ -224,8 +224,33 @@ pub async fn get_request(request_id: String) -> Result<RequestDetailView, Server
                 cobalt_core::models::request::RequestStatus::Draft
                     | cobalt_core::models::request::RequestStatus::Pending
             ),
+        can_edit: request.applicant == context.user && request.editable(),
         is_mine: request.applicant == context.user,
     })
+}
+
+/// Correct a returned request and send it on from the same step (E-19-07).
+#[server(ResubmitRequest, "/api")]
+pub async fn resubmit_request(request_id: String, values: String) -> Result<(), ServerFnError> {
+    use crate::request_service::notify_pending;
+    use crate::server_fns::guard::{require_context, state};
+    use crate::server_fns::support::{parse_id, to_server_error};
+    use cobalt_core::ids::RequestId;
+
+    let context = require_context().await?;
+    let app = state();
+    let id = parse_id(&request_id, RequestId::parse)?;
+    let entered: std::collections::BTreeMap<String, String> = serde_json::from_str(&values)
+        .map_err(|_| ServerFnError::new("入力内容を読み取れませんでした"))?;
+
+    let request = app
+        .db
+        .resubmit_request(&context.user, &id, entered)
+        .await
+        .map_err(to_server_error)?;
+    // 戻った段の候補者へ、改めて知らせる。
+    notify_pending(&app.db, &request).await;
+    Ok(())
 }
 
 /// Approve, reject or send back (E-19-03〜E-19-05).
@@ -337,13 +362,25 @@ pub async fn list_managed_forms() -> Result<Vec<RequestFormView>, ServerFnError>
     let app = state();
 
     // 所属と管理範囲の両方を見る。所属していない組織を管理することはあり、
-    // その場合も様式は直せる（08_authz §15.2）。
-    let mut organizations: Vec<_> = context
-        .organizations
-        .iter()
-        .chain(context.admin_organizations.iter())
-        .cloned()
-        .collect();
+    // その場合も様式は直せる（08_authz §15.2）。「管理者」組織の人は全組織
+    // （`form_organizations` と同じ範囲——候補と一覧がずれると、作った様式が
+    // 作った本人に見えない。実機 2026-12-28）。
+    let mut organizations: Vec<_> = if context.is_system_admin {
+        app.db
+            .list_organizations(false)
+            .await
+            .map_err(to_server_error)?
+            .into_iter()
+            .map(|organization| organization.id)
+            .collect()
+    } else {
+        context
+            .organizations
+            .iter()
+            .chain(context.admin_organizations.iter())
+            .cloned()
+            .collect()
+    };
     organizations.sort_by(|left, right| left.as_str().cmp(right.as_str()));
     organizations.dedup();
 
@@ -402,12 +439,25 @@ pub async fn form_organizations() -> Result<Vec<(String, String)>, ServerFnError
     let context = require_context().await?;
     let app = state();
 
-    let mut organizations: Vec<_> = context
-        .organizations
-        .iter()
-        .chain(context.admin_organizations.iter())
-        .cloned()
-        .collect();
+    // 「管理者」組織の人は全組織の様式を扱える（`can_manage_request_forms`）が、
+    // 候補を所属と権限から集めると自分の組織しか出ず、他組織の様式を作れなかった
+    // （実機 2026-12-28）。判断の関数と同じ範囲を候補にする。
+    let mut organizations: Vec<_> = if context.is_system_admin {
+        app.db
+            .list_organizations(false)
+            .await
+            .map_err(to_server_error)?
+            .into_iter()
+            .map(|organization| organization.id)
+            .collect()
+    } else {
+        context
+            .organizations
+            .iter()
+            .chain(context.admin_organizations.iter())
+            .cloned()
+            .collect()
+    };
     organizations.sort_by(|left, right| left.as_str().cmp(right.as_str()));
     organizations.dedup();
 

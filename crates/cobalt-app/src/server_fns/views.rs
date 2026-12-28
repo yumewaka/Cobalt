@@ -1340,6 +1340,9 @@ pub struct RequestDetailView {
     pub submitted_at: String,
     pub can_decide: bool,
     pub can_withdraw: bool,
+    /// The applicant may correct and resubmit it (E-19-07): a draft, or one
+    /// just sent back.
+    pub can_edit: bool,
     pub is_mine: bool,
 }
 

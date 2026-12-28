@@ -206,18 +206,7 @@ impl Db {
             return Err(DbError::conflict(messages::NOT_FOUND));
         };
 
-        for field in &form.fields {
-            if field.required
-                && values
-                    .get(&field.key)
-                    .is_none_or(|value| value.trim().is_empty())
-            {
-                return Err(DbError::conflict(format!(
-                    "{}を入力してください",
-                    field.label
-                )));
-            }
-        }
+        check_required(&form.fields, &values)?;
 
         let context = self.auth_context(applicant).await?;
         let mut departments: Vec<DepartmentId> = context.departments.iter().cloned().collect();
@@ -279,6 +268,47 @@ impl Db {
             decided_at: None,
             meta: Meta::created(ActorRef::User(applicant.clone()), now),
         };
+        self.save_request(&request).await?;
+        Ok(request)
+    }
+
+    /// Send a returned request on again with corrected values (E-19-07).
+    ///
+    /// The route is kept and reopened from the waiting step — 「その段から
+    /// やり直す」 (`design/09_runtime_spec.md` §13.2). Only the applicant may,
+    /// and only while it is editable (§13.3): a request that is moving on
+    /// cannot have its content shift under the people who approved it.
+    ///
+    /// # Errors
+    /// [`DbError::Domain`] when the caller is not the applicant, when the
+    /// request was not sent back, or when a required field is empty.
+    pub async fn resubmit_request(
+        &self,
+        actor: &UserId,
+        id: &RequestId,
+        values: std::collections::BTreeMap<String, String>,
+    ) -> DbResult<Request> {
+        let mut request = self.require_visible_request(actor, id).await?;
+        if &request.applicant != actor {
+            return Err(DbError::conflict(messages::FORBIDDEN));
+        }
+        if !request.editable() {
+            return Err(DbError::conflict(messages::REQUEST_NOT_RETURNED));
+        }
+        check_required(&request.form_fields, &values)?;
+
+        let (leave_from, leave_to) = if request.form_kind == FormKind::Leave {
+            leave_period(&request.form_fields, &values)
+        } else {
+            (None, None)
+        };
+        request.values = values;
+        request.leave_from = leave_from;
+        request.leave_to = leave_to;
+        request.reopen_from_current_step();
+        request
+            .meta
+            .touch(ActorRef::User(actor.clone()), Utc::now());
         self.save_request(&request).await?;
         Ok(request)
     }
@@ -744,6 +774,26 @@ impl Db {
             .check()?;
         Ok(())
     }
+}
+
+/// Refuse a submission that leaves a required field empty (§5).
+fn check_required(
+    fields: &[FormField],
+    values: &std::collections::BTreeMap<String, String>,
+) -> DbResult<()> {
+    for field in fields {
+        if field.required
+            && values
+                .get(&field.key)
+                .is_none_or(|value| value.trim().is_empty())
+        {
+            return Err(DbError::conflict(format!(
+                "{}を入力してください",
+                field.label
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Lift the leave period out of the entered values.
