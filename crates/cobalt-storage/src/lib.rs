@@ -16,7 +16,7 @@ mod error;
 mod paths;
 mod root;
 
-pub use content::{content_type_for, hash_of};
+pub use content::{content_type_for, hash_of, ContentHasher};
 pub use error::{StorageError, StorageResult};
 pub use paths::{join_relative, parent_of, validate_relative_path, PERSONAL_ROOT_NAME};
-pub use root::{Capacity, RootStatus, StorageRoot};
+pub use root::{Capacity, Incoming, RootStatus, Staged, StorageRoot};

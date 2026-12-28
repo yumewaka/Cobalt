@@ -541,16 +541,10 @@ impl Db {
 
     /// Whether a user is still active.
     async fn is_active_user(&self, user: &UserId) -> DbResult<bool> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .query("SELECT disabled_at FROM type::record('user', $key)")
-            .bind(("key", user.as_str().to_string()))
+        Ok(self
+            .find_user(user)
             .await?
-            .take(0)?;
-        Ok(rows.first().is_some_and(|row| {
-            row.get("disabled_at")
-                .is_none_or(serde_json::Value::is_null)
-        }))
+            .is_some_and(|found| found.meta.is_active()))
     }
 
     /// The people whose turn this person may take, today.
@@ -710,23 +704,12 @@ impl Db {
 
     /// The organizations one person is actively affiliated with.
     async fn organizations_of(&self, user: &UserId) -> DbResult<Vec<OrganizationId>> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .query("SELECT * FROM affiliation WHERE user = $user")
-            .bind(("user", user.as_str().to_string()))
+        // 所属は型で読む（`list_affiliations_of_user` は有効なものだけ返す）。
+        Ok(self
+            .list_affiliations_of_user(user)
             .await?
-            .take(0)?;
-        Ok(rows
             .into_iter()
-            .filter(|row| {
-                row.get("disabled_at")
-                    .is_none_or(serde_json::Value::is_null)
-            })
-            .filter_map(|row| {
-                row.get("organization")
-                    .and_then(|value| value.as_str())
-                    .and_then(|raw| OrganizationId::parse(raw).ok())
-            })
+            .map(|affiliation| affiliation.organization)
             .collect())
     }
 

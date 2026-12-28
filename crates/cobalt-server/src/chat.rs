@@ -29,7 +29,7 @@ use futures::stream::Stream;
 use serde::Deserialize;
 use tracing::warn;
 
-use crate::files::{attachment_disposition, caller, refuse};
+use crate::files::{attachment_disposition, caller, receive_field, refuse};
 
 /// How often the feed sends a comment to keep a proxy from closing it.
 const KEEPALIVE: Duration = Duration::from_secs(15);
@@ -123,9 +123,15 @@ async fn attach(
         return refuse(StatusCode::BAD_REQUEST, cobalt_core::messages::INVALID_ID);
     };
 
+    let limit_gb = db
+        .system_setting()
+        .await
+        .map(|setting| setting.max_file_size_gb)
+        .unwrap_or(2);
+
     let mut outcomes: Vec<AttachOutcome> = Vec::new();
     loop {
-        let field = match multipart.next_field().await {
+        let mut field = match multipart.next_field().await {
             Ok(Some(field)) => field,
             Ok(None) => break,
             Err(error) => {
@@ -148,21 +154,22 @@ async fn attach(
             });
             continue;
         };
-        let bytes = match field.bytes().await {
-            Ok(bytes) => bytes,
-            Err(error) => {
+        // 届いた端から書く（`files.rs` の注記を参照）。
+        let staged = match receive_field(&mut field, &storage, limit_gb).await {
+            Ok(staged) => staged,
+            Err(reason) => {
                 outcomes.push(AttachOutcome {
                     name,
                     id: None,
                     size: None,
-                    error: Some(format!("転送に失敗しました: {error}")),
+                    error: Some(reason),
                 });
                 continue;
             }
         };
 
         match db
-            .store_space_attachment(&caller.context, &space, &name, &bytes, &storage)
+            .store_staged_space_attachment(&caller.context, &space, &name, staged, &storage)
             .await
         {
             Ok(node) => {

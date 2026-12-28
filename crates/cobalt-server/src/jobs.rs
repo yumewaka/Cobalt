@@ -48,6 +48,11 @@ const DELIVERY_TICK: Duration = Duration::from_secs(15);
 const DELIVERY_BATCH: usize = 50;
 /// How often the configured backup time is checked (§7).
 const BACKUP_TICK: Duration = Duration::from_secs(60);
+/// How often the storage's incoming area is cleared of uploads whose request
+/// died before they were placed, and how long one may wait there.
+const INCOMING_SWEEP: Duration = Duration::from_secs(60 * 60 * 24);
+const INCOMING_KEEP: Duration = Duration::from_secs(60 * 60 * 24);
+
 /// How often the mail outbox is cleared of attachments nobody sent, and how
 /// long one may wait there (S-08-2 C-08-10).
 const OUTBOX_SWEEP: Duration = Duration::from_secs(60 * 60 * 24);
@@ -67,6 +72,7 @@ pub fn spawn(state: &AppState, shutdown: &watch::Receiver<bool>) {
         db.clone(),
         shutdown.clone(),
         SESSION_SWEEP,
+        FirstRun::AfterOnePeriod,
         "セッションの掃除",
         |db| async move { db.purge_expired_sessions().await.map_err(|e| e.to_string()) },
     );
@@ -74,6 +80,7 @@ pub fn spawn(state: &AppState, shutdown: &watch::Receiver<bool>) {
         db.clone(),
         shutdown.clone(),
         AUDIT_SWEEP,
+        FirstRun::AfterOnePeriod,
         "監査ログの掃除",
         |db| async move {
             db.purge_expired_audit_logs()
@@ -85,6 +92,7 @@ pub fn spawn(state: &AppState, shutdown: &watch::Receiver<bool>) {
         db.clone(),
         shutdown.clone(),
         NOTIFICATION_SWEEP,
+        FirstRun::AtStart,
         "通知の掃除",
         |db| async move {
             db.purge_expired_notifications()
@@ -94,12 +102,14 @@ pub fn spawn(state: &AppState, shutdown: &watch::Receiver<bool>) {
     );
     spawn_mail_fetch(state.clone(), shutdown.clone());
     spawn_outbox_sweep(state.clone(), shutdown.clone());
+    spawn_incoming_sweep(state.clone(), shutdown.clone());
     spawn_schedule_reminders(state.clone(), shutdown.clone());
     spawn_delivery(state.clone(), shutdown.clone());
     spawn_sweep(
         db.clone(),
         shutdown.clone(),
         PARTICIPATION_SWEEP,
+        FirstRun::AtStart,
         "会議参加の取り残し",
         |db| async move {
             db.sweep_stale_participations(PARTICIPATION_IDLE_MINUTES)
@@ -113,6 +123,7 @@ pub fn spawn(state: &AppState, shutdown: &watch::Receiver<bool>) {
         db.clone(),
         shutdown.clone(),
         REQUEST_REMINDER_SWEEP,
+        FirstRun::AtStart,
         "申請の滞留の催促",
         |db| async move {
             // 催促は送るが、決めるのは人。時間切れで承認はしない。
@@ -124,6 +135,7 @@ pub fn spawn(state: &AppState, shutdown: &watch::Receiver<bool>) {
         db.clone(),
         shutdown.clone(),
         OVERTIME_SWEEP,
+        FirstRun::AtStart,
         "残業の判定",
         |db| async move {
             // 越えた閾値だけを、月ごとに1回。同じことを毎朝言わない。
@@ -175,6 +187,25 @@ async fn raise_issue_due(state: &AppState, issue: &cobalt_core::models::issue::I
     use cobalt_core::models::notification::{NotificationCategory, NotificationSource};
     use cobalt_db::NewNotification;
 
+    // 同じ日に二度は言わない。この見回りは起動のたびに走る（`FirstRun`）ので、
+    // 再起動が重なった日に同じ票の期限が何度も届くことになる。
+    let start_of_today = chrono::Utc::now()
+        .date_naive()
+        .and_time(chrono::NaiveTime::MIN)
+        .and_utc();
+    if state
+        .db
+        .notification_exists_since(
+            NotificationCategory::IssueDue,
+            issue.id.as_str(),
+            start_of_today,
+        )
+        .await
+        .unwrap_or(false)
+    {
+        return 0;
+    }
+
     let summary = format!("課題の期限です：{}", issue.title);
     state
         .db
@@ -191,6 +222,29 @@ async fn raise_issue_due(state: &AppState, issue: &cobalt_core::models::issue::I
         )
         .await
         .unwrap_or(0)
+}
+
+/// Clear partial uploads left in the storage's incoming area
+/// (`design/09_runtime_spec.md` §2.2).
+fn spawn_incoming_sweep(state: AppState, mut shutdown: watch::Receiver<bool>) {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(INCOMING_SWEEP);
+        loop {
+            tokio::select! {
+                _ = ticker.tick() => {
+                    let Some(storage) = state.usable_storage().await else {
+                        continue;
+                    };
+                    match storage.sweep_incoming(INCOMING_KEEP).await {
+                        Ok(0) => {}
+                        Ok(removed) => info!(removed, "途中で止まったアップロードを片付けました"),
+                        Err(error) => warn!(%error, "受け入れ場所を掃除できませんでした"),
+                    }
+                }
+                _ = shutdown.changed() => break,
+            }
+        }
+    });
 }
 
 /// Clear attachments left in the mail outbox by a form that was closed
@@ -501,10 +555,26 @@ async fn notify_new_mail(
 
 /// Run `task` every `period` until shutdown, logging a failure rather than
 /// letting it end the loop.
+/// When a periodic job runs for the first time.
+///
+/// `interval` fires at once, so a job that startup has already done would run
+/// twice back to back. But a job that startup does **not** do must take that
+/// first tick: skipping it means a daily job needs a day of uptime before it
+/// runs even once, and a process restarted more often than that never runs it
+/// (実測 2026-12-29：残業超過の通知が一度も出ていなかった).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FirstRun {
+    /// Run as soon as the job starts, then every period.
+    AtStart,
+    /// Startup already did it; wait one period.
+    AfterOnePeriod,
+}
+
 fn spawn_sweep<F, Fut>(
     db: Db,
     mut shutdown: watch::Receiver<bool>,
     period: Duration,
+    first: FirstRun,
     name: &'static str,
     task: F,
 ) where
@@ -513,8 +583,10 @@ fn spawn_sweep<F, Fut>(
 {
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(period);
-        // The first tick fires immediately; startup already ran both sweeps.
-        ticker.tick().await;
+        if first == FirstRun::AfterOnePeriod {
+            // 最初の tick は即座に来る。起動時に済ませた仕事なら、それは飛ばす。
+            ticker.tick().await;
+        }
         loop {
             tokio::select! {
                 _ = ticker.tick() => {

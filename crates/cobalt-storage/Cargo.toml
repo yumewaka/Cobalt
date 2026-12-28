@@ -10,6 +10,8 @@ cobalt-core = { workspace = true }
 # ダウンロード応答の Content-Type を、保存時の名称から決める
 # （05_non_functional §6.4：内容の推測ではなく保存された種別に従う）。
 mime_guess = "2"
+# 内容の指紋。分けて届いたバイト列と丸ごとのバイト列で同じ値になることが要る。
+sha2 = { workspace = true }
 # root を載せているところの空き容量を読む（S-14-1）。
 sysinfo = { workspace = true }
 thiserror = { workspace = true }

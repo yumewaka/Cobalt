@@ -178,6 +178,38 @@ impl Db {
             > 0)
     }
 
+    /// Whether such a notification was raised at or after `since`.
+    ///
+    /// For the daily notices keyed by the record itself (a ticket's due day):
+    /// the same record must not be announced twice in one day, however often
+    /// the process restarts and runs its sweeps again.
+    ///
+    /// # Errors
+    /// Propagates a database failure.
+    pub async fn notification_exists_since(
+        &self,
+        category: NotificationCategory,
+        source: &str,
+        since: chrono::DateTime<Utc>,
+    ) -> DbResult<bool> {
+        let category = serde_json::to_value(category)?;
+        let rows: Vec<serde_json::Value> = self
+            .inner
+            .query(
+                "SELECT count() AS total FROM notification                  WHERE category = $category AND source = $source AND occurred_at >= $since                  GROUP ALL",
+            )
+            .bind(("category", category))
+            .bind(("source", source.to_string()))
+            .bind(("since", since.to_rfc3339()))
+            .await?
+            .take(0)?;
+        Ok(rows
+            .first()
+            .and_then(|row| row["total"].as_u64())
+            .unwrap_or(0)
+            > 0)
+    }
+
     /// Forget the reminders raised for one event, so a rescheduled occurrence
     /// is evaluated afresh (§7, 予定の日時が変更された場合).
     ///

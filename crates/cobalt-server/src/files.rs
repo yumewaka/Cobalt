@@ -12,6 +12,7 @@
 use std::io::Write;
 
 use axum::body::Body;
+use axum::extract::multipart::Field;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -40,6 +41,42 @@ pub fn router(state: AppState) -> axum::Router<leptos::config::LeptosOptions> {
         // で、受け取った後に DB 層が見る（`storage_tree.rs`）。`chat.rs` の注記を参照。
         .route_layer(DefaultBodyLimit::disable())
         .with_state(state)
+}
+
+/// Take one multipart part into the storage's incoming area, piece by piece,
+/// refusing as soon as the configured size is passed.
+///
+/// On refusal the partial file is removed and the reason is the one the
+/// sender sees beside the file name.
+pub(crate) async fn receive_field(
+    field: &mut Field<'_>,
+    storage: &cobalt_storage::StorageRoot,
+    limit_gb: u32,
+) -> Result<cobalt_storage::Staged, String> {
+    let mut incoming = storage
+        .begin_incoming()
+        .await
+        .map_err(|error| error.to_string())?;
+    loop {
+        match field.chunk().await {
+            Ok(Some(chunk)) => {
+                if let Err(error) = incoming.write(&chunk).await {
+                    incoming.abandon().await;
+                    return Err(error.to_string());
+                }
+                if cobalt_core::files::exceeds_size_limit(incoming.size(), limit_gb) {
+                    incoming.abandon().await;
+                    return Err("ファイルサイズが上限を超えています".to_string());
+                }
+            }
+            Ok(None) => break,
+            Err(error) => {
+                incoming.abandon().await;
+                return Err(format!("転送に失敗しました: {error}"));
+            }
+        }
+    }
+    incoming.finish().await.map_err(|error| error.to_string())
 }
 
 /// Who is asking, and what they may do.
@@ -156,9 +193,16 @@ async fn upload(
         return refuse(StatusCode::BAD_REQUEST, cobalt_core::messages::INVALID_ID);
     };
 
+    // 上限は受け取りながら見る（設定の `max_file_size_gb`）。読めなければ既定の 2GB。
+    let limit_gb = db
+        .system_setting()
+        .await
+        .map(|setting| setting.max_file_size_gb)
+        .unwrap_or(2);
+
     let mut outcomes: Vec<UploadOutcome> = Vec::new();
     loop {
-        let field = match multipart.next_field().await {
+        let mut field = match multipart.next_field().await {
             Ok(Some(field)) => field,
             Ok(None) => break,
             // The stream is no longer intelligible, so the parts after this
@@ -184,24 +228,26 @@ async fn upload(
             });
             continue;
         };
-        let bytes = match field.bytes().await {
-            Ok(bytes) => bytes,
-            Err(error) => {
+        // 届いた端から書く。丸ごと持つと、2GB のファイルは 2GB のメモリになる。
+        let staged = match receive_field(&mut field, &storage, limit_gb).await {
+            Ok(staged) => staged,
+            Err(reason) => {
                 outcomes.push(UploadOutcome {
                     name,
                     id: None,
-                    error: Some(format!("転送に失敗しました: {error}")),
+                    error: Some(reason),
                 });
                 continue;
             }
         };
+        let size = staged.size;
 
         match db
-            .store_file(
+            .store_staged_file(
                 &caller.context,
                 &parent,
                 &name,
-                &bytes,
+                staged,
                 target.overwrite,
                 &storage,
             )
@@ -213,7 +259,7 @@ async fn upload(
                         NewAuditEntry::success(AuditCategory::File, "upload", caller.label.clone())
                             .by(caller.user.clone())
                             .on("storage_node", node.id.as_str(), &node.name)
-                            .detail(format!("{} バイト", bytes.len())),
+                            .detail(format!("{size} バイト")),
                     )
                     .await;
                 outcomes.push(UploadOutcome {

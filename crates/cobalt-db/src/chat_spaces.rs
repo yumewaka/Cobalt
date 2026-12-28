@@ -209,27 +209,60 @@ impl Db {
             .ok_or_else(|| DbError::conflict(messages::SPACE_DIR_FAILED))
     }
 
-    /// Put an attachment into the space's directory (E-06-08).
-    ///
-    /// Deliberately not [`Db::store_file`]: what may be attached is decided by
-    /// the space's permission, not by an ACL on the directory
-    /// (`design/08_authz.md` §4.3). The directory is never listed, so there is
-    /// no storage-side route to it and no ACL to consult.
-    ///
-    /// The name is made unique rather than refused. Two people attaching
-    /// 「議事録.md」 to the same conversation is ordinary, and neither message
-    /// should quietly end up pointing at the other's file.
+    /// Put a file into a space's attachment directory, from bytes in hand
+    /// (`design/09_runtime_spec.md` §4.3).
     ///
     /// # Errors
-    /// [`DbError::Domain`] when the caller may not post in the space, the name
-    /// is unusable, the file is over the limit, or the bytes cannot be
-    /// written.
+    /// As [`Self::store_staged_space_attachment`].
     pub async fn store_space_attachment(
         &self,
         context: &AuthContext,
         space: &ChatSpaceId,
         name: &str,
         content: &[u8],
+        storage: &StorageRoot,
+    ) -> DbResult<cobalt_core::models::storage::StorageNode> {
+        let staged = storage
+            .stage_bytes(content)
+            .await
+            .map_err(|error| DbError::conflict(error.to_string()))?;
+        self.store_staged_space_attachment(context, space, name, staged, storage)
+            .await
+    }
+
+    /// Put a file that has arrived into the incoming area in a space's
+    /// attachment directory (`design/09_runtime_spec.md` §4.3). A name already
+    /// taken is numbered rather than refused — the sender cannot see the
+    /// directory to choose another.
+    ///
+    /// The staged bytes are removed whether or not this succeeds.
+    ///
+    /// # Errors
+    /// [`DbError::Domain`] when the caller may not see the space, the name is
+    /// unusable or the size passes the configured limit.
+    pub async fn store_staged_space_attachment(
+        &self,
+        context: &AuthContext,
+        space: &ChatSpaceId,
+        name: &str,
+        staged: cobalt_storage::Staged,
+        storage: &StorageRoot,
+    ) -> DbResult<cobalt_core::models::storage::StorageNode> {
+        let outcome = self
+            .place_space_attachment(context, space, name, &staged, storage)
+            .await;
+        if outcome.is_err() {
+            storage.discard_staged(&staged).await;
+        }
+        outcome
+    }
+
+    async fn place_space_attachment(
+        &self,
+        context: &AuthContext,
+        space: &ChatSpaceId,
+        name: &str,
+        staged: &cobalt_storage::Staged,
         storage: &StorageRoot,
     ) -> DbResult<cobalt_core::models::storage::StorageNode> {
         use cobalt_core::models::storage::{NodeKind, StorageNode};
@@ -242,7 +275,7 @@ impl Db {
 
         let name = cobalt_core::files::validate_file_name(name)?;
         let limit = self.system_setting().await?.max_file_size_gb;
-        if cobalt_core::files::exceeds_size_limit(content.len() as u64, limit) {
+        if cobalt_core::files::exceeds_size_limit(staged.size, limit) {
             return Err(DbError::conflict("ファイルサイズが上限を超えています"));
         }
         let name = self.free_attachment_name(&directory.id, &name).await?;
@@ -250,7 +283,7 @@ impl Db {
         let fs_path = join_relative(&directory.fs_path, &name)
             .map_err(|error| DbError::conflict(error.to_string()))?;
         storage
-            .write_file(&fs_path, content)
+            .place_staged(staged, &fs_path)
             .await
             .map_err(|error| DbError::conflict(error.to_string()))?;
 
@@ -265,11 +298,11 @@ impl Db {
             owner_user: None,
             // No ACL: reaching this file goes through the space (§4.3).
             acl: Vec::new(),
-            size: Some(content.len() as u64),
+            size: Some(staged.size),
             content_type: Some(cobalt_storage::content_type_for(&name)),
             editable_text: false,
             fs_path,
-            content_hash: Some(cobalt_storage::hash_of(content)),
+            content_hash: Some(staged.hash.clone()),
             meta: Meta::created(ActorRef::User(context.user.clone()), now),
         };
         self.save_storage_node(&node).await?;

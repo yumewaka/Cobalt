@@ -1,12 +1,107 @@
 //! The configured storage root and the operations performed under it.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::fs;
+use tokio::io::AsyncWriteExt;
 use tracing::warn;
 
+use crate::content::ContentHasher;
 use crate::error::{StorageError, StorageResult};
 use crate::paths::validate_relative_path;
+
+/// Where files wait while they arrive, beside the organizations. On the same
+/// file system as their destination, so placing one is a rename and never a
+/// second copy of the bytes.
+const INCOMING_DIR: &str = ".incoming";
+
+/// Tells two files begun in the same nanosecond apart.
+static INCOMING_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+/// A file that has arrived in full and waits in the incoming area.
+///
+/// Carries what the database row needs — size and fingerprint — so the bytes
+/// are read exactly once, while they come in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Staged {
+    /// The file's name in the incoming area.
+    pub token: String,
+    pub size: u64,
+    pub hash: String,
+}
+
+/// A file arriving in pieces (`design/09_runtime_spec.md` §2.2).
+///
+/// An upload used to be held whole in memory until it was complete; a 2GB
+/// file cost 2GB. This writes each piece as it comes and keeps only the
+/// running size and fingerprint.
+pub struct Incoming {
+    path: PathBuf,
+    token: String,
+    file: fs::File,
+    size: u64,
+    hasher: ContentHasher,
+}
+
+impl Incoming {
+    /// Append the next piece.
+    ///
+    /// # Errors
+    /// [`StorageError::Io`] when the disk refuses.
+    pub async fn write(&mut self, chunk: &[u8]) -> StorageResult<()> {
+        self.file.write_all(chunk).await?;
+        self.size += chunk.len() as u64;
+        self.hasher.update(chunk);
+        Ok(())
+    }
+
+    /// How much has arrived so far, for a caller enforcing a limit.
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    /// Close the file and hand back what is needed to place it.
+    ///
+    /// # Errors
+    /// [`StorageError::Io`] when the last bytes cannot be flushed.
+    pub async fn finish(self) -> StorageResult<Staged> {
+        let Self {
+            path: _,
+            token,
+            mut file,
+            size,
+            hasher,
+        } = self;
+        file.flush().await?;
+        file.sync_all().await?;
+        drop(file);
+        Ok(Staged {
+            token,
+            size,
+            hash: hasher.finish(),
+        })
+    }
+
+    /// Give up: close and remove the partial file. Nothing to report — the
+    /// caller already knows why.
+    pub async fn abandon(self) {
+        let Self { path, file, .. } = self;
+        drop(file);
+        let _ = fs::remove_file(path).await;
+    }
+}
+
+/// A name for a new incoming file that no other will share.
+fn next_incoming_token() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|since| since.as_nanos())
+        .unwrap_or_default();
+    let sequence = INCOMING_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    format!("{nanos:x}-{sequence:x}")
+}
 
 /// Outcome of probing the root at startup
 /// (`design/09_runtime_spec.md` §1.1 step 5).
@@ -227,6 +322,95 @@ impl StorageRoot {
         }
     }
 
+    /// Open a file in the incoming area, to be written piece by piece.
+    ///
+    /// # Errors
+    /// [`StorageError::Io`] when the area cannot be created or written.
+    pub async fn begin_incoming(&self) -> StorageResult<Incoming> {
+        let dir = self.root.join(INCOMING_DIR);
+        fs::create_dir_all(&dir).await?;
+        let token = next_incoming_token();
+        let path = dir.join(format!("{token}.part"));
+        let file = fs::File::create(&path).await?;
+        Ok(Incoming {
+            path,
+            token,
+            file,
+            size: 0,
+            hasher: ContentHasher::new(),
+        })
+    }
+
+    /// Stage bytes already in hand, for the callers that have them whole
+    /// (a mail attachment, a recording, a test).
+    ///
+    /// # Errors
+    /// [`StorageError::Io`] when the incoming area cannot be written.
+    pub async fn stage_bytes(&self, content: &[u8]) -> StorageResult<Staged> {
+        let mut incoming = self.begin_incoming().await?;
+        incoming.write(content).await?;
+        incoming.finish().await
+    }
+
+    /// Move a staged file to `relative`, replacing whatever was there.
+    ///
+    /// # Errors
+    /// [`StorageError::NotFound`] when the staged file is gone (placed
+    /// already, or swept), [`StorageError::InvalidPath`] when the destination
+    /// is unsafe, [`StorageError::Io`] when the move fails.
+    pub async fn place_staged(&self, staged: &Staged, relative: &str) -> StorageResult<()> {
+        let source = self.incoming_path(&staged.token);
+        let destination = self.absolute(relative)?;
+        if fs::metadata(&source).await.is_err() {
+            return Err(StorageError::NotFound);
+        }
+        if let Some(parent) = destination.parent() {
+            fs::create_dir_all(parent).await?;
+        }
+        // 同じファイルシステム上の改名。既にあるものは置き換わる（上書き保存）。
+        fs::rename(&source, &destination).await?;
+        Ok(())
+    }
+
+    /// Remove a staged file that will not be placed. Already gone is fine.
+    pub async fn discard_staged(&self, staged: &Staged) {
+        let _ = fs::remove_file(self.incoming_path(&staged.token)).await;
+    }
+
+    /// Remove incoming files older than `older_than`: uploads whose request
+    /// died before they were placed. Returns how many went.
+    ///
+    /// # Errors
+    /// [`StorageError::Io`] when the area cannot be read.
+    pub async fn sweep_incoming(&self, older_than: Duration) -> StorageResult<usize> {
+        let dir = self.root.join(INCOMING_DIR);
+        let mut entries = match fs::read_dir(&dir).await {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            Err(error) => return Err(error.into()),
+        };
+        let now = SystemTime::now();
+        let mut removed = 0;
+        while let Some(entry) = entries.next_entry().await? {
+            let age = entry
+                .metadata()
+                .await?
+                .modified()
+                .ok()
+                .and_then(|at| now.duration_since(at).ok())
+                .unwrap_or_default();
+            if age >= older_than {
+                fs::remove_file(entry.path()).await?;
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
+    fn incoming_path(&self, token: &str) -> PathBuf {
+        self.root.join(INCOMING_DIR).join(format!("{token}.part"))
+    }
+
     /// Size in bytes of the file at `relative`.
     ///
     /// # Errors
@@ -250,6 +434,52 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let root = StorageRoot::new(dir.path());
         (dir, root)
+    }
+
+    #[tokio::test]
+    async fn a_file_arriving_in_pieces_is_placed_whole_with_the_same_fingerprint() {
+        let (_dir, root) = temp_root();
+        let mut incoming = root.begin_incoming().await.unwrap();
+        incoming.write(b"hello, ").await.unwrap();
+        incoming.write("世界".as_bytes()).await.unwrap();
+        assert_eq!(incoming.size(), "hello, 世界".len() as u64);
+        let staged = incoming.finish().await.unwrap();
+        assert_eq!(staged.size, "hello, 世界".len() as u64);
+        assert_eq!(staged.hash, crate::hash_of("hello, 世界".as_bytes()));
+
+        root.place_staged(&staged, "組織/挨拶.txt").await.unwrap();
+        assert_eq!(
+            root.read_file("組織/挨拶.txt").await.unwrap(),
+            "hello, 世界".as_bytes()
+        );
+        // 置いたら受け入れ場所からは消えている。二度は置けない。
+        assert!(matches!(
+            root.place_staged(&staged, "組織/別.txt").await,
+            Err(StorageError::NotFound)
+        ));
+    }
+
+    #[tokio::test]
+    async fn placing_replaces_and_the_sweep_clears_what_was_left() {
+        let (_dir, root) = temp_root();
+        root.write_file("組織/a.md", b"old").await.unwrap();
+        let staged = root.stage_bytes(b"new").await.unwrap();
+        root.place_staged(&staged, "組織/a.md").await.unwrap();
+        assert_eq!(root.read_file("組織/a.md").await.unwrap(), b"new");
+
+        let abandoned = root.stage_bytes(b"x").await.unwrap();
+        root.discard_staged(&abandoned).await;
+        assert_eq!(root.sweep_incoming(Duration::ZERO).await.unwrap(), 0);
+
+        let _left_behind = root.stage_bytes(b"y").await.unwrap();
+        assert_eq!(
+            root.sweep_incoming(Duration::from_secs(3600))
+                .await
+                .unwrap(),
+            0,
+            "まだ新しいものは残す"
+        );
+        assert_eq!(root.sweep_incoming(Duration::ZERO).await.unwrap(), 1);
     }
 
     #[tokio::test]

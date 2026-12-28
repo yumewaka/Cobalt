@@ -22,7 +22,7 @@ use cobalt_core::ids::{OrganizationId, StorageNodeId, UserId};
 use cobalt_core::messages;
 use cobalt_core::models::common::{ActorRef, Meta, PermissionEntry, PermissionLevel, PrincipalRef};
 use cobalt_core::models::storage::{NodeKind, NodeRole, StorageNode};
-use cobalt_storage::{join_relative, StorageRoot, PERSONAL_ROOT_NAME};
+use cobalt_storage::{join_relative, Staged, StorageRoot, PERSONAL_ROOT_NAME};
 
 use crate::error::{DbError, DbResult};
 use crate::rows::{rows_to_models, SELECT_ID};
@@ -317,19 +317,65 @@ impl Db {
         Ok(node)
     }
 
-    /// Store an uploaded file inside `parent`, replacing one of the same name
-    /// when `overwrite` is set (`design/screen_storage.md` E-07-05).
+    /// Put an uploaded file in a directory (E-07-04), from bytes in hand.
+    ///
+    /// For callers that already hold the whole file (a mail attachment being
+    /// kept, a test). A file arriving over the wire goes through
+    /// [`Self::store_staged_file`] so it is never held in memory.
     ///
     /// # Errors
-    /// [`DbError::Domain`] when the caller may not write here, the name is
-    /// taken and overwriting was not asked for, the file exceeds the
-    /// configured limit, or the bytes cannot be written.
+    /// As [`Self::store_staged_file`].
     pub async fn store_file(
         &self,
         context: &AuthContext,
         parent: &StorageNodeId,
         name: &str,
         content: &[u8],
+        overwrite: bool,
+        storage: &StorageRoot,
+    ) -> DbResult<StorageNode> {
+        let staged = storage
+            .stage_bytes(content)
+            .await
+            .map_err(|error| DbError::conflict(error.to_string()))?;
+        self.store_staged_file(context, parent, name, staged, overwrite, storage)
+            .await
+    }
+
+    /// Put a file that has arrived into the incoming area in its place
+    /// (E-07-04).
+    ///
+    /// The staged bytes are removed whether or not this succeeds: a refused
+    /// upload must not leave its contents on the disk.
+    ///
+    /// # Errors
+    /// [`DbError::Domain`] when the caller may not write here, the name is
+    /// unusable, the size passes the configured limit, or a file of that name
+    /// exists and `overwrite` is false.
+    pub async fn store_staged_file(
+        &self,
+        context: &AuthContext,
+        parent: &StorageNodeId,
+        name: &str,
+        staged: Staged,
+        overwrite: bool,
+        storage: &StorageRoot,
+    ) -> DbResult<StorageNode> {
+        let outcome = self
+            .place_file(context, parent, name, &staged, overwrite, storage)
+            .await;
+        if outcome.is_err() {
+            storage.discard_staged(&staged).await;
+        }
+        outcome
+    }
+
+    async fn place_file(
+        &self,
+        context: &AuthContext,
+        parent: &StorageNodeId,
+        name: &str,
+        staged: &Staged,
         overwrite: bool,
         storage: &StorageRoot,
     ) -> DbResult<StorageNode> {
@@ -340,7 +386,7 @@ impl Db {
         let name = cobalt_core::files::validate_file_name(name)?;
 
         let limit = self.system_setting().await?.max_file_size_gb;
-        if cobalt_core::files::exceeds_size_limit(content.len() as u64, limit) {
+        if cobalt_core::files::exceeds_size_limit(staged.size, limit) {
             return Err(DbError::conflict("ファイルサイズが上限を超えています"));
         }
 
@@ -360,7 +406,7 @@ impl Db {
         let fs_path = join_relative(&parent_node.fs_path, &name)
             .map_err(|error| DbError::conflict(error.to_string()))?;
         storage
-            .write_file(&fs_path, content)
+            .place_staged(staged, &fs_path)
             .await
             .map_err(|error| DbError::conflict(error.to_string()))?;
 
@@ -368,8 +414,8 @@ impl Db {
         let actor = ActorRef::User(context.user.clone());
         let node = match existing {
             Some(mut existing) => {
-                existing.size = Some(content.len() as u64);
-                existing.content_hash = Some(cobalt_storage::hash_of(content));
+                existing.size = Some(staged.size);
+                existing.content_hash = Some(staged.hash.clone());
                 existing.meta.touch(actor, now);
                 existing
             }
@@ -387,11 +433,11 @@ impl Db {
                     context.user.clone(),
                     now,
                 )],
-                size: Some(content.len() as u64),
+                size: Some(staged.size),
                 content_type: Some(cobalt_storage::content_type_for(&name)),
                 editable_text: cobalt_core::files::is_editable_text(&name),
                 fs_path: fs_path.clone(),
-                content_hash: Some(cobalt_storage::hash_of(content)),
+                content_hash: Some(staged.hash.clone()),
                 meta: Meta::created(actor, now),
             },
         };

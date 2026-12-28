@@ -990,6 +990,7 @@ version = "0.1.0"
 dependencies = [
  "cobalt-core",
  "mime_guess",
+ "sha2",
  "sysinfo",
  "tempfile",
  "thiserror 2.0.20",

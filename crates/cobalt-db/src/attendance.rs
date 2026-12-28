@@ -18,6 +18,7 @@ use cobalt_core::ids::{AttendanceId, OrganizationId, UserId};
 use cobalt_core::messages;
 use cobalt_core::models::attendance::{Attendance, AttendanceStatus, WorkDetail, WorkKind};
 use cobalt_core::models::common::{ActorRef, Meta, PrincipalRef};
+use cobalt_core::models::org::User;
 use cobalt_core::overtime::{Standard, WorkedDay};
 
 use crate::error::{DbError, DbResult};
@@ -45,27 +46,13 @@ impl Db {
     /// # Errors
     /// Propagates a database failure.
     pub async fn principal_affiliation(&self, user: &UserId) -> DbResult<PrincipalAffiliation> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .query("SELECT * FROM affiliation WHERE user = $user")
-            .bind(("user", user.as_str().to_string()))
-            .await?
-            .take(0)?;
-
+        // 型で読む。鍵で掘ると、形が違っても誤りにならず、ただ空になる
+        // （承認者が決まらなかった 2026-12-28 の件）。
         let mut all = Vec::new();
         let mut marked = None;
-        for row in rows {
-            let Some(organization) = row.get("organization").and_then(|v| v.as_str()) else {
-                continue;
-            };
-            let Ok(id) = OrganizationId::parse(organization) else {
-                continue;
-            };
-            if row
-                .get("is_primary")
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(false)
-            {
+        for affiliation in self.list_affiliations_of_user(user).await? {
+            let id = affiliation.organization;
+            if affiliation.is_primary {
                 marked = Some(id.clone());
             }
             if !all.contains(&id) {
@@ -93,28 +80,19 @@ impl Db {
         user: &UserId,
         organization: &OrganizationId,
     ) -> DbResult<()> {
-        let rows: Vec<serde_json::Value> = self
-            .inner
-            .query("SELECT *, record::id(id) AS cobalt_id FROM affiliation WHERE user = $user")
-            .bind(("user", user.as_str().to_string()))
-            .await?
-            .take(0)?;
-        if rows.is_empty() {
+        let affiliations = self.list_affiliations_of_user(user).await?;
+        if affiliations.is_empty() {
             return Err(DbError::conflict(messages::AFFILIATION_REQUIRED));
         }
 
         let mut found = false;
-        for row in &rows {
-            let Some(key) = row.get("cobalt_id").and_then(|v| v.as_str()) else {
-                continue;
-            };
-            let wanted =
-                row.get("organization").and_then(|v| v.as_str()) == Some(organization.as_str());
+        for affiliation in &affiliations {
+            let wanted = &affiliation.organization == organization;
             found |= wanted;
             // 主たる所属はユーザごとに最大1件。他は必ず倒す。
             self.inner
                 .query("UPDATE type::record('affiliation', $key) SET is_primary = $primary")
-                .bind(("key", key.to_string()))
+                .bind(("key", affiliation.id.as_str().to_string()))
                 .bind(("primary", wanted))
                 .await?
                 .check()?;
@@ -400,21 +378,13 @@ impl Db {
     pub async fn list_all_active_users(&self) -> DbResult<Vec<UserId>> {
         let rows: Vec<serde_json::Value> = self
             .inner
-            .query("SELECT record::id(id) AS cobalt_id, disabled_at FROM user")
+            .query(format!(
+                "SELECT {SELECT_ID} FROM user WHERE disabled = false"
+            ))
             .await?
             .take(0)?;
-        Ok(rows
-            .into_iter()
-            .filter(|row| {
-                row.get("disabled_at")
-                    .is_none_or(serde_json::Value::is_null)
-            })
-            .filter_map(|row| {
-                row.get("cobalt_id")
-                    .and_then(|value| value.as_str())
-                    .and_then(|raw| UserId::parse(raw).ok())
-            })
-            .collect())
+        let users: Vec<User> = rows_to_models(rows)?;
+        Ok(users.into_iter().map(|user| user.id).collect())
     }
 }
 
