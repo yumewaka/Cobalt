@@ -12,7 +12,7 @@
 use std::io::Write;
 
 use axum::body::Body;
-use axum::extract::{Multipart, Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -36,6 +36,9 @@ pub fn router(state: AppState) -> axum::Router<leptos::config::LeptosOptions> {
         .route("/files/upload", post(upload))
         .route("/files/download/{node_id}", get(download))
         .route("/files/zip", get(download_zip))
+        // 本文の既定上限（2MB）を外す。1ファイルの上限は設定の `max_file_size_gb`
+        // で、受け取った後に DB 層が見る（`storage_tree.rs`）。`chat.rs` の注記を参照。
+        .route_layer(DefaultBodyLimit::disable())
         .with_state(state)
 }
 

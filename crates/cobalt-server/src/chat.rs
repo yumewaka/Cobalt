@@ -16,7 +16,7 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::extract::{Multipart, Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -71,6 +71,13 @@ pub fn router(state: AppState) -> axum::Router<leptos::config::LeptosOptions> {
         .route("/chat/stream", get(stream))
         // 離脱の合図。頁が消える途中でも届く（`sendBeacon`）。
         .route("/chat/leave", post(leave))
+        // **axum は既定で本文を 2MB で切る。** 添付の上限は設定の
+        // `max_file_size_gb`（1〜100GB）で、受け取った後に DB 層が見る
+        // （`chat_spaces.rs`）。層の上限は固定値しか持てないので外し、
+        // 判断は設定を読む側に任せる。実測 2026-12-28：3MB の添付が
+        // 「Error parsing multipart/form-data」で落ちていた（2026-08-23 の
+        // 「理由が不明」な2件も同じ）。
+        .route_layer(DefaultBodyLimit::disable())
         .with_state(state)
 }
 
