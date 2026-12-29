@@ -15,6 +15,7 @@ use leptos::prelude::*;
 use crate::components::{ConfirmDialog, Toasts};
 use crate::pages::admin::readable;
 use crate::pages::meeting::bridge::RoomState;
+use crate::pages::meeting::lobby::GuestPanel;
 use crate::pages::meeting::whiteboard::{who_answers, Board, Message, Stroke, Whiteboard};
 use crate::server_fns::meetings::{start_recording, stop_recording};
 use crate::server_fns::views::JoinGrantView;
@@ -37,6 +38,12 @@ pub fn Room(
     let board = RwSignal::new(Board::default());
     // 誰が居たかを覚えておくのは、新しく入った人を見つけるためだけ。
     let seen = RwSignal::new(Vec::<String>::new());
+    // 参加の要求（開催者だけ）。ゲストが来たことはメディアサーバの通知に
+    // 載らない——待機はまだ部屋の外なので、cobalt に聞きに行くしかない。
+    let requests = RwSignal::new(0u32);
+    if is_host {
+        keep_asking(requests);
+    }
 
     Effect::new(move |joined: Option<bool>| {
         if joined.is_some() {
@@ -192,6 +199,14 @@ pub fn Room(
                 </For>
             </ul>
 
+            <Show when=move || is_host>
+                <GuestPanel
+                    meeting_id=grant.get_value().room
+                    revision=requests
+                    toasts=toasts
+                />
+            </Show>
+
             <div class="room-controls">
                 <button class="btn btn-secondary" on:click=toggle_microphone>
                     {move || if microphone_on.get() { "マイクを切る" } else { "マイクを入れる" }}
@@ -247,6 +262,25 @@ enum Control {
 }
 
 // --- ブラウザ側 ------------------------------------------------------------
+
+/// Bump `revision` every few seconds for as long as the room is on screen.
+///
+/// Stops by itself: once the room is gone the signal is disposed and
+/// `try_update` returns `None`. Nothing to cancel, nothing to leak.
+#[cfg(feature = "hydrate")]
+fn keep_asking(revision: RwSignal<u32>) {
+    leptos::task::spawn_local(async move {
+        loop {
+            gloo_timers::future::TimeoutFuture::new(5_000).await;
+            if revision.try_update(|value| *value += 1).is_none() {
+                break;
+            }
+        }
+    });
+}
+
+#[cfg(not(feature = "hydrate"))]
+fn keep_asking(_revision: RwSignal<u32>) {}
 
 #[cfg(feature = "hydrate")]
 fn enter_room(

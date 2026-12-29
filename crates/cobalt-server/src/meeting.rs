@@ -66,6 +66,12 @@ struct EgressInfo {
     room_name: String,
     #[serde(default, alias = "fileResults")]
     file_results: Vec<FileResult>,
+    /// `EGRESS_COMPLETE`, `EGRESS_ABORTED`, `EGRESS_FAILED`, …
+    #[serde(default)]
+    status: String,
+    /// The media server's own words when it did not finish.
+    #[serde(default)]
+    error: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -194,6 +200,31 @@ async fn take_recording(state: &AppState, event: &Event) {
         warn!("Webストレージが未設定のため、録画を保存できません");
         return;
     };
+
+    // 書き出しが成らなかった録画。ファイル名は載っていても実体は無い
+    // （実機 2026-12-29：誰も映像を出さないうちに停止 → `EGRESS_ABORTED`
+    // "Start signal not received"。取りに行って「見つからない」と言うより、
+    // 始まらなかったと伝える）。
+    if matches!(
+        info.status.as_str(),
+        "EGRESS_ABORTED" | "EGRESS_FAILED" | "EGRESS_LIMIT_REACHED"
+    ) || !info.error.is_empty()
+    {
+        let reason = if info.error.contains("Start signal not received") {
+            "映像も音声も出ないうちに止めたため、録画は始まりませんでした".to_string()
+        } else if info.error.is_empty() {
+            format!(
+                "メディアサーバが録画を完了しませんでした（{}）",
+                info.status
+            )
+        } else {
+            format!("メディアサーバが録画を完了しませんでした（{}）", info.error)
+        };
+        warn!(meeting = %id.as_str(), status = %info.status, error = %info.error,
+              "録画が残りませんでした");
+        notify_host(state, &meeting, &reason).await;
+        return;
+    }
 
     for file in &info.file_results {
         if file.filename.is_empty() {

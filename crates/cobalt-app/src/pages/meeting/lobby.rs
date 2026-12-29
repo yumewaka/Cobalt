@@ -14,6 +14,7 @@
 
 use leptos::prelude::*;
 
+use crate::components::copy_to_clipboard;
 use crate::components::Toasts;
 use crate::pages::admin::readable;
 use crate::pages::meeting::probe::Route;
@@ -35,6 +36,8 @@ pub fn Lobby(
     let devices = RwSignal::new(None::<Result<(usize, usize), String>>);
 
     let id = StoredValue::new(meeting_id);
+    // 描いた会議名と立場。入室時に資源を読み直すと「囲いの外で読んだ」になる。
+    let shown = StoredValue::new((String::new(), false));
     let lobby = Resource::new(
         move || revision.get(),
         move |_| async move { open_meeting(id.get_value()).await },
@@ -65,30 +68,47 @@ pub fn Lobby(
         }
     });
 
-    let enter = move |_| {
+    let enter = move || {
         entering.set(true);
         leptos::task::spawn_local(async move {
             match join_meeting(id.get_value()).await {
                 Ok(grant) => {
                     // 回線の判定は、受け取った中継の設定で実際に試す。
                     probe_route(grant.ice_servers.clone(), route);
-                    // 会議名は、いま表示しているものをそのまま渡す。
-                    let title = lobby
-                        .get_untracked()
-                        .and_then(Result::ok)
-                        .map(|view| view.title)
-                        .unwrap_or_default();
-                    let host = lobby
-                        .get_untracked()
-                        .and_then(Result::ok)
-                        .is_some_and(|view| view.standing == "host");
+                    // 会議名と立場は、いま表示しているものをそのまま渡す。
+                    let (title, host) = shown.get_value();
+                    // **ここから先、ロビーの信号に触らない。** 会議室に替わった
+                    // 時点でロビーは畳まれており、`entering` を戻そうとすると
+                    // 畳まれた値を読む閉包が走ってアプリごと落ちる。
                     on_enter.run((title, grant, host));
                 }
-                Err(failure) => toasts.error(readable(&failure)),
+                Err(failure) => {
+                    toasts.error(readable(&failure));
+                    let _ = entering.try_set(false);
+                }
             }
-            entering.set(false);
         });
     };
+
+    // 待たされていた人は、許可が下りたらそのまま入る（`screen_meeting.md` の
+    // 状態遷移「ゲスト待機 → 会議室：開催者が許可」）。釦に戻すだけだと、
+    // 席を外していたゲストが戻るまで開催者は空席を見ることになる
+    // （実機 2026-12-29）。許可の前から押せる人（招待済み・開催者）は対象外。
+    let was_waiting = StoredValue::new(false);
+    Effect::new(move |_| {
+        let Some(Ok(view)) = lobby.get() else {
+            return;
+        };
+        if view.state == "waiting" {
+            was_waiting.set_value(true);
+            return;
+        }
+        let admitted = view.state == "admitted" && view.media_configured && view.status != "ended";
+        if admitted && was_waiting.get_value() && !entering.get_untracked() {
+            was_waiting.set_value(false);
+            enter();
+        }
+    });
 
     view! {
         <section class="lobby">
@@ -97,9 +117,19 @@ pub fn Lobby(
                     Err(failure) => view! {
                         <p class="alert alert-error">{readable(&failure)}</p>
                     }.into_any(),
-                    Ok(view) => lobby_body(
-                        view, devices, route, entering, revision, enter, on_close, toasts,
-                    ),
+                    Ok(view) => {
+                        shown.set_value((view.title.clone(), view.standing == "host"));
+                        lobby_body(
+                            view,
+                            devices,
+                            route,
+                            entering,
+                            revision,
+                            move |_| enter(),
+                            on_close,
+                            toasts,
+                        )
+                    }
                 })}
             </Suspense>
         </section>
@@ -125,6 +155,8 @@ fn lobby_body(
     let is_host = view.standing == "host";
     let meeting_id = StoredValue::new(view.meeting_id.clone());
     let can_enter = admitted && view.media_configured && !ended;
+    let join_path = format!("/meeting?join={}", view.meeting_id);
+    let join_path_for_copy = join_path.clone();
 
     view! {
         <header class="main-header">
@@ -132,6 +164,22 @@ fn lobby_body(
             <button class="btn btn-secondary" on:click=move |_| on_close.run(())>"戻る"</button>
         </header>
         <p class="muted">"開催者：" {view.host_name.clone()}</p>
+        // 参加URL（E-10-01）。文字は相対のまま出す——サーバとブラウザで同じ文字列に
+        // ならないと水和が合わない。複製するときだけ、その場で絶対URLにする。
+        <p class="caption">
+            "参加URL："
+            <span class="mono">{join_path.clone()}</span>
+            <button
+                class="btn btn-text"
+                title="参加URLをコピー"
+                on:click=move |_| {
+                    copy_to_clipboard(&absolute(&join_path_for_copy));
+                    toasts.success("参加URLをコピーしました");
+                }
+            >
+                "コピー"
+            </button>
+        </p>
 
         <Show when=move || ended>
             <p class="alert alert-warning">"この会議は終了しています"</p>
@@ -198,8 +246,18 @@ fn lobby_body(
 }
 
 /// The host's view of who is waiting (C-10-15).
+/// The host's list of people waiting to be let in, with 許可／拒否.
+///
+/// Shown in the lobby **and** in the room: the host is usually already inside
+/// when a guest opens the URL (`design/02_usecases.md` UC の基本フロー 3〜4)。
+/// 会議室に無いと、開催者は一度退出しないと許可できない
+/// （実機 2026-12-29）。
 #[component]
-fn GuestPanel(meeting_id: String, revision: RwSignal<u32>, toasts: Toasts) -> impl IntoView {
+pub(super) fn GuestPanel(
+    meeting_id: String,
+    revision: RwSignal<u32>,
+    toasts: Toasts,
+) -> impl IntoView {
     let id = StoredValue::new(meeting_id);
     let waiting = Resource::new(
         move || revision.get(),
@@ -267,9 +325,13 @@ fn check_devices(into: RwSignal<Option<Result<(usize, usize), String>>>) {
                 let counted = (list.cameras.len(), list.microphones.len());
                 // 数を数えたら返す。ロビーで映像を出し続ける必要は無い。
                 probe::stop(&stream);
-                into.set(Some(Ok(counted)));
+                // ロビーが畳まれた後に届くことがある（入室が早かったとき）。
+                // 畳まれた信号へ書くとアプリごと落ちるので、黙って捨てる。
+                let _ = into.try_set(Some(Ok(counted)));
             }
-            Err(reason) => into.set(Some(Err(reason))),
+            Err(reason) => {
+                let _ = into.try_set(Some(Err(reason)));
+            }
         }
     });
 }
@@ -285,7 +347,9 @@ fn probe_route(
     use crate::pages::meeting::probe;
 
     leptos::task::spawn_local(async move {
-        into.set(Some(probe::gather(&relays).await));
+        // 入室と同時に始めるので、結果が届く頃にはロビーは畳まれている
+        // （実機 2026-12-29：ここで落ちて会議室の釦が全部効かなくなった）。
+        let _ = into.try_set(Some(probe::gather(&relays).await));
     });
 }
 
@@ -301,9 +365,24 @@ fn probe_route(
 fn set_timeout_revision(revision: RwSignal<u32>) {
     leptos::task::spawn_local(async move {
         gloo_timers::future::TimeoutFuture::new(3_000).await;
-        revision.update(|value| *value += 1);
+        let _ = revision.try_update(|value| *value += 1);
     });
 }
 
 #[cfg(not(feature = "hydrate"))]
 fn set_timeout_revision(_revision: RwSignal<u32>) {}
+
+/// Turn a path into the address another person can open.
+#[cfg(feature = "hydrate")]
+fn absolute(path: &str) -> String {
+    let origin = leptos::web_sys::window()
+        .and_then(|window| window.location().origin().ok())
+        .unwrap_or_default();
+    format!("{origin}{path}")
+}
+
+/// Nobody copies on the server.
+#[cfg(not(feature = "hydrate"))]
+fn absolute(path: &str) -> String {
+    path.to_string()
+}
