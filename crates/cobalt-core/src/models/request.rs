@@ -106,6 +106,51 @@ pub struct FormField {
     pub order: u32,
 }
 
+/// One file named in the value of an `attachment` field.
+///
+/// The value travels as JSON `[{"id":…,"name":…}]`: the screen uploads first
+/// and submits identifiers, the same way a chat message refers to files
+/// that already arrived.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentEntry {
+    pub id: String,
+    pub name: String,
+}
+
+/// The files an `attachment` value names. Anything unreadable names none.
+#[must_use]
+pub fn attachment_entries(value: &str) -> Vec<AttachmentEntry> {
+    serde_json::from_str(value).unwrap_or_default()
+}
+
+/// The value for an `attachment` field that names these files.
+#[must_use]
+pub fn attachment_value(entries: &[AttachmentEntry]) -> String {
+    serde_json::to_string(entries).unwrap_or_else(|_| "[]".to_string())
+}
+
+/// Every storage node the form's `attachment` fields name, in field order.
+///
+/// This is what ties uploaded files to the request at submission
+/// (`design/07_data_model.md` §13: `attachments` = field_type=attachment の実体).
+#[must_use]
+pub fn attachments_in(
+    fields: &[FormField],
+    values: &std::collections::BTreeMap<String, String>,
+) -> Vec<StorageNodeId> {
+    fields
+        .iter()
+        .filter(|field| field.field_type == FieldType::Attachment)
+        .flat_map(|field| {
+            values
+                .get(&field.key)
+                .map(|value| attachment_entries(value))
+                .unwrap_or_default()
+        })
+        .filter_map(|entry| StorageNodeId::parse(&entry.id).ok())
+        .collect()
+}
+
 /// A form an administrator maintains.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RequestForm {
@@ -464,6 +509,55 @@ mod tests {
         assert!(!done.awaits(&holder));
         // 決着しても、関わった人は読める。
         assert!(done.visible_to(&holder));
+    }
+
+    #[test]
+    fn an_attachment_value_names_its_files_or_nothing() {
+        let listed = attachment_entries(r#"[{"id":"NODE-A","name":"見積.pdf"}]"#);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, "見積.pdf");
+        assert!(attachment_entries("").is_empty());
+        assert!(attachment_entries("見積.pdf").is_empty());
+        assert_eq!(
+            attachment_value(&listed),
+            r#"[{"id":"NODE-A","name":"見積.pdf"}]"#
+        );
+    }
+
+    #[test]
+    fn only_attachment_fields_tie_files_to_the_request() {
+        let fields = vec![
+            FormField {
+                key: "memo".to_string(),
+                label: "備考".to_string(),
+                field_type: FieldType::Text,
+                required: false,
+                choices: Vec::new(),
+                order: 1,
+            },
+            FormField {
+                key: "files".to_string(),
+                label: "内訳".to_string(),
+                field_type: FieldType::Attachment,
+                required: false,
+                choices: Vec::new(),
+                order: 2,
+            },
+        ];
+        let node = StorageNodeId::generate();
+        let mut values = std::collections::BTreeMap::new();
+        values.insert(
+            "memo".to_string(),
+            format!(r#"[{{"id":"{}","name":"x"}}]"#, node.as_str()),
+        );
+        values.insert(
+            "files".to_string(),
+            format!(
+                r#"[{{"id":"{}","name":"内訳.xlsx"}},{{"id":"not-an-id","name":"y"}}]"#,
+                node.as_str()
+            ),
+        );
+        assert_eq!(attachments_in(&fields, &values), vec![node]);
     }
 
     #[test]

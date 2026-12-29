@@ -119,6 +119,7 @@ pub fn RequestDetail(
                     let can_edit = view.can_edit;
                     let edit_fields = StoredValue::new(view.fields.clone());
                     let edit_values = StoredValue::new(view.values.clone());
+                    let edit_form = StoredValue::new(view.form_id.clone());
                     let can_withdraw = view.can_withdraw;
                     let copy_from = StoredValue::new((view.form_id.clone(), view.values.clone()));
                     view! {
@@ -149,12 +150,33 @@ pub fn RequestDetail(
                                 .find(|(key, _)| key == &field.key)
                                 .map(|(_, value)| value.clone())
                                 .unwrap_or_default();
+                            if field.field_type == "attachment" {
+                                // 添付は名前を並べ、押せば落ちる（到達できる人だけ）。
+                                let listed = cobalt_core::models::request::attachment_entries(&value);
+                                return view! {
+                                    <div>
+                                        {field.label.clone()} "："
+                                        {listed.is_empty().then_some("—")}
+                                        <ul class="attachment-list">
+                                            {listed.into_iter().map(|entry| view! {
+                                                <li>
+                                                    <a
+                                                        href=format!("/attachments/request/{}", entry.id)
+                                                        target="_blank"
+                                                        rel="noopener"
+                                                    >"📎 " {entry.name}</a>
+                                                </li>
+                                            }).collect_view()}
+                                        </ul>
+                                    </div>
+                                }.into_any();
+                            }
                             view! {
                                 <p>
                                     {field.label.clone()} "："
                                     {if value.is_empty() { "—".to_string() } else { value.replace('/', " 〜 ") }}
                                 </p>
-                            }
+                            }.into_any()
                         }).collect_view()}
 
                         <h3 class="section-heading">"承認の経路"</h3>
@@ -232,7 +254,11 @@ pub fn RequestDetail(
                             </div>
                         </Show>
                         <Show when=move || can_edit && editing.get()>
-                            <FieldInputs fields=edit_fields.get_value() entered=entered />
+                            <FieldInputs
+                                fields=edit_fields.get_value()
+                                entered=entered
+                                form_id=edit_form.get_value()
+                            />
                             <div class="dialog-actions">
                                 <button
                                     class="btn btn-secondary"

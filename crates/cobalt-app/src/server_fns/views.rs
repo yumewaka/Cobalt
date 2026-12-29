@@ -1144,6 +1144,8 @@ pub struct IssueDetailView {
     pub overdue: bool,
     /// The server's answer, not the screen's guess (`08_authz.md` §13).
     pub can_delete: bool,
+    /// Identifier and name of each live attachment (E-17-05).
+    pub attachments: Vec<(String, String)>,
 }
 
 /// What the issue form submits (E-17-01, E-17-02).

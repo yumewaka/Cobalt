@@ -23,6 +23,7 @@ use leptos_axum::{generate_route_list, LeptosRoutes};
 use tower_cookies::CookieManagerLayer;
 use tracing::info;
 
+mod attachments;
 mod audit;
 mod auth_gate;
 mod chat;
@@ -269,6 +270,8 @@ async fn run() -> anyhow::Result<()> {
         // Chat attachments and the live feed, for the same reason: a body
         // and a long-lived response are not server-function shapes.
         .merge(chat::router(state.clone()))
+        // 課題と申請の添付。受け口と配信、どちらも本文が大きい。
+        .merge(attachments::router(state.clone()))
         // メールの添付も同じ理由でここに置く（本文はサーバ関数）。
         .merge(mail::router(state))
         .leptos_routes(&leptos_options, routes, {

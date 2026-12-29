@@ -16,6 +16,7 @@ use cobalt_core::ids::{
 };
 use cobalt_core::messages;
 use cobalt_core::models::common::{ActorRef, Meta};
+use cobalt_core::models::request::{attachment_entries, attachments_in};
 use cobalt_core::models::request::{
     ApprovalStep, Delegation, FieldType, FormField, FormKind, Request, RequestForm, RequestStatus,
     StepDecision,
@@ -257,8 +258,9 @@ impl Db {
             form_fields: form.fields.clone(),
             applicant: applicant.clone(),
             organization: form.organization.clone(),
+            // 添付の項目が名指すファイルを、ここで申請に結び付ける。
+            attachments: attachments_in(&form.fields, &values),
             values,
-            attachments: Vec::new(),
             steps,
             current_step: 1,
             status: RequestStatus::Pending,
@@ -302,6 +304,7 @@ impl Db {
         } else {
             (None, None)
         };
+        request.attachments = attachments_in(&request.form_fields, &values);
         request.values = values;
         request.leave_from = leave_from;
         request.leave_to = leave_to;
@@ -765,10 +768,11 @@ fn check_required(
     values: &std::collections::BTreeMap<String, String>,
 ) -> DbResult<()> {
     for field in fields {
+        let attachment = field.field_type == cobalt_core::models::request::FieldType::Attachment;
         if field.required
-            && values
-                .get(&field.key)
-                .is_none_or(|value| value.trim().is_empty())
+            && values.get(&field.key).is_none_or(|value| {
+                value.trim().is_empty() || (attachment && attachment_entries(value).is_empty())
+            })
         {
             return Err(DbError::conflict(format!(
                 "{}を入力してください",

@@ -68,6 +68,15 @@ pub async fn get_issue(issue_id: String) -> Result<IssueDetailView, ServerFnErro
     for user in &issue.assignees {
         assignees.push((user.as_str().to_string(), actor_label(&app.db, user).await?));
     }
+    // 消された実体は載せない（参照元は壊さない：07 §14）。
+    let mut attachments = Vec::new();
+    for node in &issue.attachments {
+        if let Ok(Some(record)) = app.db.find_storage_node(node).await {
+            if record.meta.is_active() {
+                attachments.push((record.id.as_str().to_string(), record.name.clone()));
+            }
+        }
+    }
 
     Ok(IssueDetailView {
         issue_id: issue.id.as_str().to_string(),
@@ -87,6 +96,7 @@ pub async fn get_issue(issue_id: String) -> Result<IssueDetailView, ServerFnErro
         overdue: issue.is_overdue(chrono::Utc::now().date_naive()),
         // 消せるかどうかは画面の飾りではなく、サーバの判定をそのまま渡す。
         can_delete: can_delete_issue(&context, &project, &issue),
+        attachments,
     })
 }
 

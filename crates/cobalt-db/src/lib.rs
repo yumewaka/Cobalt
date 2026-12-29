@@ -7,6 +7,7 @@
 //! that are pure functions of already-loaded data live in
 //! [`cobalt_core::authz`].
 
+mod attachments;
 mod attendance;
 mod audit;
 mod backup;

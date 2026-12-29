@@ -34,6 +34,12 @@ pub enum NodeRole {
     ChatAttachment,
     /// `<organization name>/<meeting id>/` — meeting recordings.
     MeetingRecording,
+    /// `<organization name>/<issue id>/` — a ticket's attachments. Not
+    /// listed; reached through the ticket (`screen_issue.md` E-17-05).
+    IssueAttachment,
+    /// `<organization name>/<form id>/` — files for `attachment` fields of
+    /// requests made from that form. Not listed; reached through the request.
+    RequestAttachment,
     /// `<organization name>/個人用/` — the container of personal areas. Not
     /// listed.
     PersonalRoot,
@@ -45,7 +51,14 @@ impl NodeRole {
     /// Whether a node of this role may appear in the storage listing at all.
     /// Permission is evaluated separately (`design/08_authz.md` §5.4).
     pub fn is_listable(self) -> bool {
-        !matches!(self, Self::Root | Self::ChatAttachment | Self::PersonalRoot)
+        !matches!(
+            self,
+            Self::Root
+                | Self::ChatAttachment
+                | Self::IssueAttachment
+                | Self::RequestAttachment
+                | Self::PersonalRoot
+        )
     }
 }
 
@@ -103,6 +116,8 @@ mod tests {
     fn hidden_roles_are_never_listable() {
         assert!(!NodeRole::Root.is_listable());
         assert!(!NodeRole::ChatAttachment.is_listable());
+        assert!(!NodeRole::IssueAttachment.is_listable());
+        assert!(!NodeRole::RequestAttachment.is_listable());
         assert!(!NodeRole::PersonalRoot.is_listable());
         assert!(NodeRole::Normal.is_listable());
         assert!(NodeRole::OrgRoot.is_listable());

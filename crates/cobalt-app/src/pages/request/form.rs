@@ -8,6 +8,9 @@
 
 use leptos::prelude::*;
 
+use cobalt_core::models::request::{attachment_entries, attachment_value, AttachmentEntry};
+
+use crate::components::upload::post_chosen;
 use crate::components::Toasts;
 use crate::pages::admin::readable;
 use crate::server_fns::requests::{get_form_fields, list_request_forms, submit_request};
@@ -120,7 +123,9 @@ pub fn NewRequest(
                     Err(failure) => view! {
                         <p class="alert alert-error">{readable(&failure)}</p>
                     }.into_any(),
-                    Ok(all) => view! { <FieldInputs fields=all entered=entered /> }.into_any(),
+                    Ok(all) => view! {
+                        <FieldInputs fields=all entered=entered form_id=chosen.get() />
+                    }.into_any(),
                 })}
             </Suspense>
 
@@ -145,7 +150,11 @@ pub fn NewRequest(
 pub fn FieldInputs(
     fields: Vec<FormFieldView>,
     entered: RwSignal<std::collections::BTreeMap<String, String>>,
+    /// 添付の項目が、どの様式の領域へファイルを上げるか。
+    form_id: String,
 ) -> impl IntoView {
+    let toasts = expect_context::<Toasts>();
+    let form = StoredValue::new(form_id);
     let value_of = move |key: &str| entered.with(|held| held.get(key).cloned().unwrap_or_default());
     fields
         .into_iter()
@@ -154,6 +163,87 @@ pub fn FieldInputs(
             let required = field.required;
             let label = field.label.clone();
             match field.field_type.as_str() {
+                // 添付（field_type=attachment）：選んだ端から様式の領域へ上げ、
+                // 値には識別子と名前の一覧を持つ。提出が申請に結び付ける。
+                "attachment" => {
+                    let list_key = key.clone();
+                    let add_key = key.clone();
+                    let uploading = RwSignal::new(false);
+                    let file_input = NodeRef::<leptos::html::Input>::new();
+                    let attach = move |_: leptos::ev::Event| {
+                        let key = add_key.clone();
+                        post_chosen(
+                            file_input,
+                            format!("/attachments/request?form={}", form.get_value()),
+                            uploading,
+                            toasts,
+                            Callback::new(move |stored: Vec<(String, String)>| {
+                                entered.update(|held| {
+                                    let mut listed = attachment_entries(
+                                        held.get(&key).map(String::as_str).unwrap_or_default(),
+                                    );
+                                    listed.extend(
+                                        stored
+                                            .into_iter()
+                                            .map(|(id, name)| AttachmentEntry { id, name }),
+                                    );
+                                    held.insert(key.clone(), attachment_value(&listed));
+                                });
+                            }),
+                        );
+                    };
+                    view! {
+                        <div class="field">
+                            <label class="field-label">
+                                {label} {required.then_some(" *")}
+                            </label>
+                            <ul class="attachment-list">
+                                {move || {
+                                    attachment_entries(&value_of(&list_key))
+                                        .into_iter()
+                                        .map(|entry| {
+                                            let remove_id = entry.id.clone();
+                                            let remove_key = list_key.clone();
+                                            view! {
+                                                <li>
+                                                    <a
+                                                        href=format!("/attachments/request/{}", entry.id)
+                                                        target="_blank"
+                                                        rel="noopener"
+                                                    >"📎 " {entry.name.clone()}</a>
+                                                    <button
+                                                        class="btn btn-text"
+                                                        title="外す"
+                                                        on:click=move |_| entered.update(|held| {
+                                                            let kept: Vec<AttachmentEntry> = attachment_entries(
+                                                                held.get(&remove_key).map(String::as_str).unwrap_or_default(),
+                                                            )
+                                                            .into_iter()
+                                                            .filter(|kept| kept.id != remove_id)
+                                                            .collect();
+                                                            held.insert(remove_key.clone(), attachment_value(&kept));
+                                                        })
+                                                    >"×"</button>
+                                                </li>
+                                            }
+                                        })
+                                        .collect_view()
+                                }}
+                            </ul>
+                            <label class="btn btn-secondary btn-small">
+                                {move || if uploading.get() { "アップロード中…" } else { "ファイルを追加" }}
+                                <input
+                                    type="file"
+                                    multiple
+                                    style="display: none"
+                                    node_ref=file_input
+                                    on:change=attach
+                                />
+                            </label>
+                        </div>
+                    }
+                        .into_any()
+                }
                 "date_range" => {
                     let from_key = key.clone();
                     let to_key = key.clone();

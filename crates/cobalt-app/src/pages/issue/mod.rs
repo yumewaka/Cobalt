@@ -9,6 +9,7 @@ mod form;
 
 use leptos::prelude::*;
 
+use crate::components::upload::post_chosen;
 use crate::components::Toasts;
 use crate::pages::admin::readable;
 use crate::server_fns::issues::{delete_issue, get_issue, list_issues};
@@ -240,15 +241,36 @@ fn IssueDetail(
 ) -> impl IntoView {
     let toasts = expect_context::<Toasts>();
     let chosen = StoredValue::new(issue_id.clone());
+    // 添付を足したら読み直す。
+    let revision = RwSignal::new(0_u32);
     let issue = Resource::new(
-        move || issue_id.clone(),
-        move |wanted| async move {
+        move || (issue_id.clone(), revision.get()),
+        move |(wanted, _)| async move {
             match wanted {
                 Some(id) => get_issue(id).await.map(Some),
                 None => Ok(None),
             }
         },
     );
+
+    // 添付（E-17-05）。選んだ端から上げ、済んだら票を読み直す。
+    let uploading = RwSignal::new(false);
+    let file_input = NodeRef::<leptos::html::Input>::new();
+    let attach = move |_: leptos::ev::Event| {
+        let Some(id) = chosen.get_value() else {
+            return;
+        };
+        post_chosen(
+            file_input,
+            format!("/attachments/issue?issue={id}"),
+            uploading,
+            toasts,
+            Callback::new(move |stored: Vec<(String, String)>| {
+                toasts.success(format!("{} 件を添付しました", stored.len()));
+                revision.update(|value| *value += 1);
+            }),
+        );
+    };
 
     let remove = move |_| {
         let Some(id) = chosen.get_value() else {
@@ -311,6 +333,30 @@ fn IssueDetail(
                             "　終了：" {blank_as_dash(&view.finished_on)}
                         </p>
                         <article class="markdown-body" inner_html=view.body_html.clone()></article>
+
+                        // 添付（C-17-13）。課題に到達できる人なら誰でも読め、足せる。
+                        <h3 class="section-heading">"添付"</h3>
+                        <ul class="attachment-list">
+                            {view.attachments.iter().map(|(id, name)| view! {
+                                <li>
+                                    <a
+                                        href=format!("/attachments/issue/{id}")
+                                        target="_blank"
+                                        rel="noopener"
+                                    >"📎 " {name.clone()}</a>
+                                </li>
+                            }).collect_view()}
+                        </ul>
+                        <label class="btn btn-secondary btn-small">
+                            {move || if uploading.get() { "アップロード中…" } else { "ファイルを添付" }}
+                            <input
+                                type="file"
+                                multiple
+                                style="display: none"
+                                node_ref=file_input
+                                on:change=attach
+                            />
+                        </label>
                     }.into_any()
                 }
             })}

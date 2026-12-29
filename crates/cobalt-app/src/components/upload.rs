@@ -5,7 +5,10 @@
 //! per file, with either an identifier or a reason. This is the one place
 //! that speaks it, so a screen only decides what to do with the answer.
 
+use leptos::prelude::*;
 use serde::Deserialize;
+
+use crate::components::Toasts;
 
 /// What the server says about one posted file.
 #[derive(Debug, Clone, Deserialize)]
@@ -60,4 +63,77 @@ pub async fn post_files(url: &str, form: &web_sys::FormData) -> Result<Vec<Uploa
         return Err(message);
     }
     Ok(serde_json::from_str(&text).unwrap_or_default())
+}
+
+/// Post the files chosen in `input` to `url`, then hand the stored
+/// (identifier, name) pairs to `on_stored`.
+///
+/// Failures are shown as one toast and do not stop the others; the input is
+/// cleared so the same file can be chosen again. `busy` is held while the
+/// request is out, with `try_set` at the end because the screen may be gone
+/// by then (`design/HANDOFF.md` 2026-12-29 の会議室の項).
+#[cfg(feature = "hydrate")]
+pub fn post_chosen(
+    input: NodeRef<leptos::html::Input>,
+    url: String,
+    busy: RwSignal<bool>,
+    toasts: Toasts,
+    on_stored: Callback<Vec<(String, String)>>,
+) {
+    let Some(input) = input.get_untracked() else {
+        return;
+    };
+    let Some(files) = input.files() else {
+        return;
+    };
+    if files.length() == 0 {
+        return;
+    }
+    let Ok(form) = web_sys::FormData::new() else {
+        return;
+    };
+    for index in 0..files.length() {
+        if let Some(file) = files.get(index) {
+            let _ = form.append_with_blob("file", &file);
+        }
+    }
+    input.set_value("");
+    busy.set(true);
+    leptos::task::spawn_local(async move {
+        match post_files(&url, &form).await {
+            Ok(outcomes) => {
+                let failures: Vec<String> = outcomes
+                    .iter()
+                    .filter_map(|outcome| {
+                        outcome.error.as_ref().map(|reason| {
+                            format!("{} を添付できませんでした: {reason}", outcome.name)
+                        })
+                    })
+                    .collect();
+                if !failures.is_empty() {
+                    toasts.error(failures.join(" / "));
+                }
+                let stored: Vec<(String, String)> = outcomes
+                    .into_iter()
+                    .filter_map(|outcome| outcome.id.map(|id| (id, outcome.name)))
+                    .collect();
+                if !stored.is_empty() {
+                    on_stored.run(stored);
+                }
+            }
+            Err(message) => toasts.error(message),
+        }
+        let _ = busy.try_set(false);
+    });
+}
+
+/// Nothing is chosen on the server.
+#[cfg(not(feature = "hydrate"))]
+pub fn post_chosen(
+    _input: NodeRef<leptos::html::Input>,
+    _url: String,
+    _busy: RwSignal<bool>,
+    _toasts: Toasts,
+    _on_stored: Callback<Vec<(String, String)>>,
+) {
 }
