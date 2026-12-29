@@ -41,6 +41,8 @@ pub fn RequestScreen() -> impl IntoView {
     let pane = RwSignal::new(Pane::Awaiting);
     let opened = RwSignal::new(None::<String>);
     let revision = RwSignal::new(0_u32);
+    // 複製（E-19-09）で新規の画面に渡す様式と値。提出するか他の画面へ移れば消える。
+    let copying = RwSignal::new(None::<(String, Vec<(String, String)>)>);
 
     // 管理できる組織が1つでもあれば様式の入口を出す。空の一覧が返るなら
     // 入口は要らない。
@@ -79,6 +81,8 @@ pub fn RequestScreen() -> impl IntoView {
                         aria-label="表示する内容"
                         on:change=move |event| {
                             opened.set(None);
+                            // 一覧から「新規」へ来たときは白紙から（複製の値は持ち越さない）。
+                            copying.set(None);
                             pane.set(match event_target_value(&event).as_str() {
                                 "mine" => Pane::Mine,
                                 "new" => Pane::New,
@@ -196,7 +200,9 @@ pub fn RequestScreen() -> impl IntoView {
                     Pane::Delegation => view! { <Delegations/> }.into_any(),
                     Pane::New if opened.get().is_none() => view! {
                         <NewRequest
+                            copy_of=copying.get()
                             on_submitted=Callback::new(move |id: String| {
+                                copying.set(None);
                                 pane.set(Pane::Mine);
                                 opened.set(Some(id));
                                 revision.update(|value| *value += 1);
@@ -208,6 +214,11 @@ pub fn RequestScreen() -> impl IntoView {
                             request_id=opened.get()
                             on_changed=Callback::new(move |()| {
                                 revision.update(|value| *value += 1);
+                            })
+                            on_duplicate=Callback::new(move |copy: (String, Vec<(String, String)>)| {
+                                copying.set(Some(copy));
+                                opened.set(None);
+                                pane.set(Pane::New);
                             })
                         />
                     }.into_any(),

@@ -1329,6 +1329,8 @@ pub struct RequestRowView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RequestDetailView {
     pub request_id: String,
+    /// The form it was made from, so it can be copied into a new one (E-19-09).
+    pub form_id: String,
     pub form_name: String,
     pub applicant: String,
     pub status: String,

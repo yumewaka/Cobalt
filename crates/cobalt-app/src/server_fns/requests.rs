@@ -195,6 +195,7 @@ pub async fn get_request(request_id: String) -> Result<RequestDetailView, Server
         .map_err(to_server_error)?;
     Ok(RequestDetailView {
         request_id: request.id.as_str().to_string(),
+        form_id: request.form.as_str().to_string(),
         form_name: request.form_name.clone(),
         applicant: actor_label(&app.db, &request.applicant).await?,
         status: status_word(request.status).to_string(),

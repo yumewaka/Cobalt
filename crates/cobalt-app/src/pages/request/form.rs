@@ -15,24 +15,45 @@ use crate::server_fns::views::FormFieldView;
 
 /// S-19-3（新規）.
 #[component]
-pub fn NewRequest(on_submitted: Callback<String>) -> impl IntoView {
+pub fn NewRequest(
+    on_submitted: Callback<String>,
+    /// 複製元（E-19-09）：様式と、その申請に入っていた値。
+    #[prop(optional_no_strip)]
+    copy_of: Option<(String, Vec<(String, String)>)>,
+) -> impl IntoView {
     let toasts = expect_context::<Toasts>();
-    let chosen = RwSignal::new(String::new());
-    let entered = RwSignal::new(std::collections::BTreeMap::<String, String>::new());
+    let copied = copy_of.is_some();
+    let (first_form, first_values) = copy_of.unwrap_or_default();
+    let chosen = RwSignal::new(first_form);
+    let entered = RwSignal::new(
+        first_values
+            .into_iter()
+            .collect::<std::collections::BTreeMap<String, String>>(),
+    );
     let error = RwSignal::new(None::<String>);
     let saving = RwSignal::new(false);
 
     let forms = Resource::new(|| (), |()| async move { list_request_forms().await });
 
     // 最初の様式を既定で開く。選ばせるだけの一手間を省く。
+    // 複製元の様式が今は選べない（無効化された・所属が変わった）なら、
+    // そう言って最初の様式に戻す——値は写せないので空にする。
     Effect::new(move |_| {
-        if !chosen.get_untracked().is_empty() {
+        let Some(Ok(all)) = forms.get() else {
+            return;
+        };
+        let wanted = chosen.get_untracked();
+        if !wanted.is_empty() && all.iter().any(|(id, _, _)| *id == wanted) {
             return;
         }
-        if let Some(Ok(all)) = forms.get() {
-            if let Some((id, _, _)) = all.first() {
-                chosen.set(id.clone());
-            }
+        if !wanted.is_empty() {
+            error.set(Some(
+                "複製元の様式は今は使えません。様式を選び直してください".to_string(),
+            ));
+            entered.set(std::collections::BTreeMap::new());
+        }
+        if let Some((id, _, _)) = all.first() {
+            chosen.set(id.clone());
         }
     });
 
@@ -66,6 +87,11 @@ pub fn NewRequest(on_submitted: Callback<String>) -> impl IntoView {
     view! {
         <section class="settings-form">
             <header class="main-header"><h2>"申請"</h2></header>
+            <Show when=move || copied>
+                <p class="muted">
+                    "前の申請の内容を写してあります。直すところだけ直して提出してください。"
+                </p>
+            </Show>
 
             <div class="field">
                 <label class="field-label" for="r-form">"様式"</label>

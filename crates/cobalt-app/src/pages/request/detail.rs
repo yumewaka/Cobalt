@@ -20,7 +20,13 @@ use crate::server_fns::requests::{
 
 /// S-19-3.
 #[component]
-pub fn RequestDetail(request_id: Option<String>, on_changed: Callback<()>) -> impl IntoView {
+pub fn RequestDetail(
+    request_id: Option<String>,
+    on_changed: Callback<()>,
+    /// 複製（E-19-09）：様式と入力値を新規の画面へ渡す。下書きの行は作らない——
+    /// 申請は提出した時点で初めて記録になる（この画面の他の操作と同じ）。
+    on_duplicate: Callback<(String, Vec<(String, String)>)>,
+) -> impl IntoView {
     let toasts = expect_context::<Toasts>();
     let chosen = StoredValue::new(request_id.clone());
     let comment = RwSignal::new(String::new());
@@ -114,10 +120,20 @@ pub fn RequestDetail(request_id: Option<String>, on_changed: Callback<()>) -> im
                     let edit_fields = StoredValue::new(view.fields.clone());
                     let edit_values = StoredValue::new(view.values.clone());
                     let can_withdraw = view.can_withdraw;
+                    let copy_from = StoredValue::new((view.form_id.clone(), view.values.clone()));
                     view! {
                         <header class="main-header">
                             <h2>{view.form_name.clone()}</h2>
                             <span class="muted">{status_label(&view.status)}</span>
+                            // 参照できる人なら誰でも（C-19-09）。毎月同じ申請を
+                            // 書き直させないための釦なので、状態を問わない。
+                            <button
+                                class="btn btn-secondary btn-small"
+                                title="この内容で新しい申請を書き始める"
+                                on:click=move |_| on_duplicate.run(copy_from.get_value())
+                            >
+                                "複製して出し直す"
+                            </button>
                         </header>
                         <p class="muted">
                             "申請者：" {view.applicant.clone()}
