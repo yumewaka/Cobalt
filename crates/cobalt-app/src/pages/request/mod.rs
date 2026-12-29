@@ -136,9 +136,14 @@ pub fn RequestScreen() -> impl IntoView {
                     />
                 </div>
 
-                <Show when=move || !matches!(pane.get(), Pane::Forms | Pane::Delegation)>
+                // 一覧を出さない面（様式・委任）の判定は `<Suspense>` の**中**で行う。
+                // `<Show>` で囲うと、面が切り替わるたびに Suspense が作り直され、
+                // 資源の読み取りが囲いの外で起きる警告が出ていた（2026-12-29）。
                 <Suspense fallback=|| view! { <p class="muted">"読み込み中…"</p> }>
                     {move || {
+                        if matches!(pane.get(), Pane::Forms | Pane::Delegation) {
+                            return None;
+                        }
                         let loaded = if pane.get() == Pane::Mine { mine.get() } else { awaiting.get() };
                         loaded.map(|result| match result {
                             Err(failure) => view! {
@@ -191,7 +196,6 @@ pub fn RequestScreen() -> impl IntoView {
                         })
                     }}
                 </Suspense>
-                </Show>
             </nav>
 
             <section class="pane-main">
