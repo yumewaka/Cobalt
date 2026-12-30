@@ -6,9 +6,13 @@
 
 use leptos::prelude::*;
 
+use crate::components::push_client;
 use crate::components::{ErrorState, ListSkeleton, Toasts};
 use crate::pages::admin::readable;
-use crate::server_fns::notifications::{get_notification_settings, save_notification_settings};
+use crate::server_fns::notifications::{
+    get_notification_settings, register_push_subscription, save_notification_settings,
+    unregister_push_subscription,
+};
 use crate::server_fns::views::NotificationRuleRow;
 
 /// S-13-4, shown inside 個人設定.
@@ -73,7 +77,68 @@ fn Table(
     });
 
     let smtp_configured = loaded.smtp_configured;
-    let push_count = loaded.push_subscriptions;
+    let push_count = RwSignal::new(loaded.push_subscriptions);
+    let public_key = StoredValue::new(loaded.push_public_key.clone());
+    let push_busy = RwSignal::new(false);
+    // この端末の状態（"subscribed" など）。描画後にブラウザへ聞く。
+    let here = RwSignal::new(String::new());
+    Effect::new(move |_| {
+        leptos::task::spawn_local(async move {
+            let _ = here.try_set(push_client::status_here().await);
+        });
+    });
+    let subscribe_here = move |_| {
+        if public_key.get_value().is_empty() {
+            toasts.error("プッシュ配信の鍵がまだありません。サーバの起動時に作られます");
+            return;
+        }
+        push_busy.set(true);
+        leptos::task::spawn_local(async move {
+            match push_client::subscribe_here(&public_key.get_value()).await {
+                Ok(subscribed) => {
+                    match register_push_subscription(
+                        subscribed.endpoint,
+                        subscribed.p256dh,
+                        subscribed.auth,
+                        subscribed.label,
+                    )
+                    .await
+                    {
+                        Ok(count) => {
+                            toasts.success("この端末をプッシュ通知に登録しました");
+                            let _ = push_count.try_set(count);
+                            let _ = here.try_set("subscribed".to_string());
+                        }
+                        Err(failure) => toasts.error(readable(&failure)),
+                    }
+                }
+                Err(message) => toasts.error(message),
+            }
+            let _ = push_busy.try_set(false);
+        });
+    };
+    let unsubscribe_here = move |_| {
+        push_busy.set(true);
+        leptos::task::spawn_local(async move {
+            match push_client::unsubscribe_here().await {
+                Ok(endpoint) if !endpoint.is_empty() => {
+                    match unregister_push_subscription(endpoint).await {
+                        Ok(count) => {
+                            toasts.success("この端末の登録を解除しました");
+                            let _ = push_count.try_set(count);
+                            let _ = here.try_set("granted".to_string());
+                        }
+                        Err(failure) => toasts.error(readable(&failure)),
+                    }
+                }
+                Ok(_) => {
+                    let _ = here.try_set("default".to_string());
+                }
+                Err(message) => toasts.error(message),
+            }
+            let _ = push_busy.try_set(false);
+        });
+    };
     let error = RwSignal::new(None::<String>);
     let saving = RwSignal::new(false);
 
@@ -216,13 +281,47 @@ fn Table(
             </p>
         </div>
 
+        <h3 class="section-heading">"ブラウザプッシュ"</h3>
         <p class="caption muted">
-            {if push_count == 0 {
-                "この端末はプッシュ通知に登録されていません".to_string()
-            } else {
-                format!("プッシュ通知に登録された端末：{push_count}")
+            {move || {
+                let count = push_count.get();
+                if count == 0 {
+                    "プッシュ通知に登録された端末はありません".to_string()
+                } else {
+                    format!("プッシュ通知に登録された端末：{count}")
+                }
             }}
         </p>
+        // ブラウザの許可が取り消されていればそう言う（§4.3）。
+        <Show when=move || here.get() == "denied">
+            <p class="alert alert-error">
+                "このブラウザでは通知が拒否されています。ブラウザの設定で許可してから登録してください"
+            </p>
+        </Show>
+        <Show when=move || here.get() == "unsupported">
+            <p class="caption muted">"このブラウザはプッシュ通知に対応していません"</p>
+        </Show>
+        <div class="dialog-actions" style="justify-content: flex-start">
+            <Show when=move || matches!(here.get().as_str(), "default" | "granted")>
+                <button
+                    class="btn btn-secondary btn-small"
+                    prop:disabled=move || push_busy.get()
+                    on:click=subscribe_here
+                >
+                    {move || if push_busy.get() { "登録中…" } else { "この端末で受け取る" }}
+                </button>
+            </Show>
+            <Show when=move || here.get() == "subscribed">
+                <span class="caption">"この端末は登録済みです　"</span>
+                <button
+                    class="btn btn-text btn-small"
+                    prop:disabled=move || push_busy.get()
+                    on:click=unsubscribe_here
+                >
+                    "この端末の登録を解除"
+                </button>
+            </Show>
+        </div>
 
         <Show when=move || error.get().is_some()>
             <p class="alert alert-error">{move || error.get()}</p>

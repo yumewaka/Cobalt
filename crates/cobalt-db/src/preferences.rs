@@ -134,6 +134,8 @@ impl Db {
             keys_enc: keys,
             client_label: label.map(str::to_string),
             last_success_at: held.and_then(|kept| kept.last_success_at),
+            // 登録し直したら数え直す。
+            failures: 0,
         };
         self.inner
             .query("UPSERT type::record('push_subscription', $key) CONTENT $content")
@@ -160,13 +162,51 @@ impl Db {
         Ok(())
     }
 
+    /// Count one more failed delivery; the new total.
+    ///
+    /// # Errors
+    /// Propagates a database failure.
+    pub async fn note_push_failure(&self, id: &PushSubscriptionId) -> DbResult<u32> {
+        let rows: Vec<serde_json::Value> = self
+            .inner
+            .query(format!(
+                "SELECT {SELECT_ID} FROM type::record('push_subscription', $key)"
+            ))
+            .bind(("key", id.as_str().to_string()))
+            .await?
+            .take(0)?;
+        let Some(held): Option<PushSubscription> = first_row_to_model(rows)? else {
+            return Ok(0);
+        };
+        let failures = held.failures.saturating_add(1);
+        self.inner
+            .query("UPDATE type::record('push_subscription', $key) SET failures = $failures")
+            .bind(("key", id.as_str().to_string()))
+            .bind(("failures", failures))
+            .await?
+            .check()?;
+        Ok(failures)
+    }
+
+    /// Forget every subscription — the instance key they were made for is gone.
+    ///
+    /// # Errors
+    /// Propagates a database failure.
+    pub async fn delete_all_push_subscriptions(&self) -> DbResult<()> {
+        self.inner
+            .query("DELETE push_subscription")
+            .await?
+            .check()?;
+        Ok(())
+    }
+
     /// Note that a delivery reached this browser.
     ///
     /// # Errors
     /// Propagates a database failure.
     pub async fn touch_push_subscription(&self, id: &PushSubscriptionId) -> DbResult<()> {
         self.inner
-            .query("UPDATE type::record('push_subscription', $key) SET last_success_at = $now")
+            .query("UPDATE type::record('push_subscription', $key) SET last_success_at = $now, failures = 0")
             .bind(("key", id.as_str().to_string()))
             .bind(("now", Utc::now().to_rfc3339()))
             .await?

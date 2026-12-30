@@ -57,9 +57,10 @@ pub async fn deliver(db: &Db, notification: &Notification) -> Vec<DeliveryChanne
         delivered.push(DeliveryChannel::Mail);
     }
     if channels.contains(&DeliveryChannel::Push) {
-        // プッシュの送出そのものは未実装。購読の記録と経路の判断まではあるので、
-        // ここに Web Push の実装を差し込めば繋がる（引き継ぎに記載）。
-        warn!("プッシュ配信は未実装のため、この通知はアプリ内とメールのみです");
+        let cipher = &crate::state::current().cipher;
+        if crate::push_service::send_all(db, cipher, notification, route_for(notification)).await {
+            delivered.push(DeliveryChannel::Push);
+        }
     }
     delivered
 }
@@ -145,6 +146,24 @@ pub fn path_for(notification: &Notification) -> &'static str {
         NotificationSource::Request => "申請",
         NotificationSource::User => "個人設定",
         NotificationSource::System => "システム設定",
+    }
+}
+
+/// The path a push notification opens when pressed (`screen_notification.md` §3).
+pub fn route_for(notification: &Notification) -> &'static str {
+    use cobalt_core::models::notification::NotificationSource;
+    match notification.source_kind {
+        NotificationSource::Message => "/chat",
+        NotificationSource::Event => "/schedule",
+        NotificationSource::Meeting => "/meeting",
+        NotificationSource::MailAccount => "/mail",
+        NotificationSource::StorageNode => "/storage",
+        NotificationSource::WikiPage => "/wiki",
+        NotificationSource::Issue => "/issues",
+        NotificationSource::Attendance => "/attendance",
+        NotificationSource::Request => "/requests",
+        NotificationSource::User => "/account",
+        NotificationSource::System => "/settings",
     }
 }
 

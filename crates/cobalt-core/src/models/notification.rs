@@ -241,4 +241,8 @@ pub struct PushSubscription {
     pub client_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_success_at: Option<DateTime<Utc>>,
+    /// Deliveries that failed since the last success. Retired at a limit
+    /// (§4.3 — 一定回数の失敗で削除).
+    #[serde(default)]
+    pub failures: u32,
 }

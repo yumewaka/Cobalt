@@ -30,11 +30,23 @@ pub struct StartupReport {
 /// the process must not begin accepting requests.
 pub async fn prepare(
     db: &Db,
+    cipher: &cobalt_db::SecretCipher,
     admin: &InitialAdmin,
     storage_root: Option<&std::path::Path>,
 ) -> anyhow::Result<(Option<StorageRoot>, StartupReport)> {
     // 3. Settings, created with their defaults when absent.
     let mut setting = db.system_setting().await?;
+
+    // プッシュ配信の鍵は、無ければここで作る（2026-12-30 の確認事項 2）。
+    // 管理者に鍵を作らせる理由が無い——配信先のブラウザは公開鍵を受け取るだけ。
+    match cobalt_app::push_service::ensure_keys(db, cipher).await {
+        Ok(true) => {
+            info!("プッシュ配信の鍵を生成しました");
+            setting = db.system_setting().await?;
+        }
+        Ok(false) => {}
+        Err(reason) => warn!(%reason, "プッシュ配信の鍵を用意できませんでした"),
+    }
 
     // Adopt a root supplied from the environment while the initial setup
     // screen (S-14-5) is unbuilt. A root already recorded wins: the setting is

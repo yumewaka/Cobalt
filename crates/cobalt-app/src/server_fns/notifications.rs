@@ -156,6 +156,9 @@ pub async fn get_notification_settings() -> Result<NotificationSettingsView, Ser
         quiet_to: preference.quiet_to.map(clock_word).unwrap_or_default(),
         smtp_configured: setting.smtp.is_some() && setting.smtp_from_address.is_some(),
         push_subscriptions: subscriptions.len(),
+        push_public_key: crate::push_service::public_key(&app.db, &app.cipher)
+            .await
+            .unwrap_or_default(),
     })
 }
 
@@ -419,4 +422,70 @@ fn parse_before(raw: &str) -> Result<Option<chrono::DateTime<chrono::Utc>>, Serv
     chrono::DateTime::parse_from_rfc3339(raw.trim())
         .map(|at| Some(at.with_timezone(&chrono::Utc)))
         .map_err(|_| ServerFnError::new("日時の形式が正しくありません"))
+}
+
+/// Register this browser for push (S-13-4; `08_notification.md` §4.3).
+///
+/// Returns how many browsers the person now has. The endpoint is unique
+/// across users, so a shared browser moves to whoever registered last.
+#[server(RegisterPushSubscription, "/api")]
+pub async fn register_push_subscription(
+    endpoint: String,
+    p256dh: String,
+    auth: String,
+    label: String,
+) -> Result<usize, ServerFnError> {
+    use crate::server_fns::guard::{require_session, state};
+    use crate::server_fns::support::to_server_error;
+
+    let session = require_session().await?;
+    let app = state();
+    let endpoint = endpoint.trim();
+    if !endpoint.starts_with("https://") {
+        return Err(ServerFnError::new("配信先の URL が正しくありません"));
+    }
+    let sealed = crate::push_service::seal_subscription_keys(&app.cipher, &p256dh, &auth)
+        .map_err(ServerFnError::new)?;
+    let label = label.trim();
+    app.db
+        .save_push_subscription(
+            &session.user,
+            endpoint,
+            sealed,
+            (!label.is_empty()).then_some(label),
+        )
+        .await
+        .map_err(to_server_error)?;
+    Ok(app
+        .db
+        .push_subscriptions(&session.user)
+        .await
+        .map_err(to_server_error)?
+        .len())
+}
+
+/// Drop this browser's registration. Returns how many remain.
+#[server(UnregisterPushSubscription, "/api")]
+pub async fn unregister_push_subscription(endpoint: String) -> Result<usize, ServerFnError> {
+    use crate::server_fns::guard::{require_session, state};
+    use crate::server_fns::support::to_server_error;
+
+    let session = require_session().await?;
+    let app = state();
+    let mine = app
+        .db
+        .push_subscriptions(&session.user)
+        .await
+        .map_err(to_server_error)?;
+    let mut left = mine.len();
+    for subscription in mine {
+        if subscription.endpoint == endpoint.trim() {
+            app.db
+                .delete_push_subscription(&subscription.id)
+                .await
+                .map_err(to_server_error)?;
+            left -= 1;
+        }
+    }
+    Ok(left)
 }

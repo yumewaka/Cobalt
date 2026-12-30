@@ -9,6 +9,7 @@ pub mod member_picker;
 pub mod modal;
 pub mod node_picker;
 pub mod profile_card;
+pub mod push_client;
 pub mod state;
 pub mod toast;
 pub mod upload;

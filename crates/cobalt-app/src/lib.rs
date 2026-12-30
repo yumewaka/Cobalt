@@ -26,6 +26,8 @@ pub mod notification_service;
 #[cfg(feature = "ssr")]
 pub mod overtime_service;
 #[cfg(feature = "ssr")]
+pub mod push_service;
+#[cfg(feature = "ssr")]
 pub mod recording_service;
 #[cfg(feature = "ssr")]
 pub mod request_service;
@@ -293,6 +295,8 @@ pub fn register_server_functions() {
     server_fn::axum::register_explicit::<notifications::MarkNotificationRead>();
     server_fn::axum::register_explicit::<notifications::MarkAllNotificationsRead>();
     server_fn::axum::register_explicit::<notifications::GetNotificationSettings>();
+    server_fn::axum::register_explicit::<notifications::RegisterPushSubscription>();
+    server_fn::axum::register_explicit::<notifications::UnregisterPushSubscription>();
     server_fn::axum::register_explicit::<notifications::SaveNotificationSettings>();
 
     use server_fns::backup;
@@ -322,6 +326,7 @@ pub fn register_server_functions() {
     server_fn::axum::register_explicit::<settings::GetSettings>();
     server_fn::axum::register_explicit::<settings::SaveStorageSettings>();
     server_fn::axum::register_explicit::<settings::SaveAuthSettings>();
+    server_fn::axum::register_explicit::<settings::RegeneratePushKeys>();
     server_fn::axum::register_explicit::<settings::SaveDeliverySettings>();
     server_fn::axum::register_explicit::<settings::SaveMeetingSettings>();
     server_fn::axum::register_explicit::<settings::TestSmtpSettings>();

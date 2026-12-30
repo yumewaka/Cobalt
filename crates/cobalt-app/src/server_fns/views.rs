@@ -750,6 +750,8 @@ pub struct SettingsView {
     pub smtp_password_stored: bool,
     pub smtp_from_address: String,
     pub push_keys_stored: bool,
+    /// The public half, for the administrator to see which key is live.
+    pub push_public_key: String,
 
     // S-14-4 Web会議
     pub media_server_url: String,
@@ -842,6 +844,8 @@ pub struct NotificationSettingsView {
     pub smtp_configured: bool,
     /// How many browsers are registered for push (§4.3).
     pub push_subscriptions: usize,
+    /// The key this browser subscribes with; empty until the instance has one.
+    pub push_public_key: String,
 }
 
 /// One row of that table. In-app is not offered: it cannot be switched off.

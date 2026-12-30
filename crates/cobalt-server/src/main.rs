@@ -212,8 +212,13 @@ async fn run() -> anyhow::Result<()> {
         .map_err(|error| anyhow::anyhow!("データベースを開けません: {error}"))?;
 
     // 3–7. Settings, first-run construction, storage, dependencies, sweeps.
-    let (storage, report) =
-        startup::prepare(&db, &config.admin, config.storage_root.as_deref()).await?;
+    let (storage, report) = startup::prepare(
+        &db,
+        &cobalt_db::SecretCipher::new(config.encryption_key.as_str()),
+        &config.admin,
+        config.storage_root.as_deref(),
+    )
+    .await?;
     let state = AppState::new(
         db.clone(),
         config.encryption_key.as_str(),

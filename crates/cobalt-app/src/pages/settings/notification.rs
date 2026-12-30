@@ -10,7 +10,9 @@ use leptos::prelude::*;
 use crate::components::Toasts;
 use crate::pages::admin::readable;
 use crate::pages::settings::auth::ProbeLine;
-use crate::server_fns::settings::{save_delivery_settings, test_smtp_settings};
+use crate::server_fns::settings::{
+    regenerate_push_keys, save_delivery_settings, test_smtp_settings,
+};
 use crate::server_fns::views::SettingsView;
 
 /// S-14-3.
@@ -25,10 +27,10 @@ pub fn NotificationView(settings: SettingsView, revision: RwSignal<u32>) -> impl
     let username = RwSignal::new(settings.smtp_username.clone());
     let password = RwSignal::new(String::new());
     let from = RwSignal::new(settings.smtp_from_address.clone());
-    let push = RwSignal::new(String::new());
-
     let password_stored = settings.smtp_password_stored;
-    let push_stored = settings.push_keys_stored;
+    let push_public = settings.push_public_key.clone();
+    let regenerating = RwSignal::new(false);
+    let confirming_keys = RwSignal::new(false);
 
     let error = RwSignal::new(None::<String>);
     let saving = RwSignal::new(false);
@@ -47,14 +49,14 @@ pub fn NotificationView(settings: SettingsView, revision: RwSignal<u32>) -> impl
                 username.get_untracked(),
                 password.get_untracked(),
                 from.get_untracked(),
-                push.get_untracked(),
+                // 鍵は貼らせない。起動時に作り、ここでは再生成だけ。
+                String::new(),
             )
             .await;
             match outcome {
                 Ok(()) => {
                     toasts.success(cobalt_core::messages::SAVED);
                     password.set(String::new());
-                    push.set(String::new());
                     revision.update(|value| *value += 1);
                 }
                 Err(failure) => error.set(Some(readable(&failure))),
@@ -193,19 +195,59 @@ pub fn NotificationView(settings: SettingsView, revision: RwSignal<u32>) -> impl
             <ProbeLine probe=probe />
 
             <h3 class="section-heading">"ブラウザプッシュ"</h3>
-            <div class="field">
-                <label class="field-label" for="push-keys">"配信に使う鍵"</label>
-                <input
-                    id="push-keys"
-                    class="input"
-                    type="password"
-                    autocomplete="new-password"
-                    placeholder=if push_stored { "保存済み（変更する場合のみ入力）" } else { "" }
-                    prop:value=move || push.get()
-                    on:input=move |event| push.set(event_target_value(&event))
-                />
-                <p class="caption muted">"保存後は伏字で表示し、再入力でのみ更新します"</p>
-            </div>
+            // 鍵は起動時に自動で作られる（VAPID）。管理者が触るのは再生成だけ。
+            <p class="caption">
+                {if push_public.is_empty() {
+                    "配信用の鍵：未生成（サーバを起動すると自動で作られます）".to_string()
+                } else {
+                    format!(
+                        "配信用の鍵：生成済み（公開鍵 {}…）",
+                        push_public.chars().take(12).collect::<String>()
+                    )
+                }}
+            </p>
+            <Show when=move || !confirming_keys.get()>
+                <button
+                    class="btn btn-secondary btn-small"
+                    on:click=move |_| confirming_keys.set(true)
+                >
+                    "鍵を再生成"
+                </button>
+            </Show>
+            <Show when=move || confirming_keys.get()>
+                <p class="alert">
+                    "再生成すると、登録済みの端末はすべて無効になり、各自が端末で登録し直す必要があります。"
+                </p>
+                <div class="dialog-actions">
+                    <button
+                        class="btn btn-secondary"
+                        prop:disabled=move || regenerating.get()
+                        on:click=move |_| confirming_keys.set(false)
+                    >
+                        "やめる"
+                    </button>
+                    <button
+                        class="btn btn-danger"
+                        prop:disabled=move || regenerating.get()
+                        on:click=move |_| {
+                            regenerating.set(true);
+                            leptos::task::spawn_local(async move {
+                                match regenerate_push_keys().await {
+                                    Ok(_) => {
+                                        toasts.success("鍵を再生成しました");
+                                        confirming_keys.set(false);
+                                        revision.update(|value| *value += 1);
+                                    }
+                                    Err(failure) => error.set(Some(readable(&failure))),
+                                }
+                                let _ = regenerating.try_set(false);
+                            });
+                        }
+                    >
+                        {move || if regenerating.get() { "再生成中…" } else { "再生成する" }}
+                    </button>
+                </div>
+            </Show>
 
             <Show when=move || error.get().is_some()>
                 <p class="alert alert-error">{move || error.get()}</p>

@@ -91,6 +91,9 @@ pub async fn get_settings() -> Result<SettingsView, ServerFnError> {
         smtp_password_stored: setting.smtp.is_some(),
         smtp_from_address: setting.smtp_from_address.clone().unwrap_or_default(),
         push_keys_stored: setting.push_keys_enc.is_some(),
+        push_public_key: crate::push_service::public_key(&app.db, &app.cipher)
+            .await
+            .unwrap_or_default(),
 
         media_server_url: setting.media_server_url.clone().unwrap_or_default(),
         media_server_api_key: setting.media_server_api_key.clone().unwrap_or_default(),
@@ -725,4 +728,36 @@ pub async fn save_turn_settings(
     let label = actor_label(&app.db, &session.user).await?;
     audit(&app.db, &session.user, &label, "update", "turn").await;
     Ok(())
+}
+
+/// Replace the instance's push key pair (S-14-3).
+///
+/// Every registered browser is forgotten with it: their subscriptions were
+/// made against the old key and the push services would refuse the new one.
+#[server(RegeneratePushKeys, "/api")]
+pub async fn regenerate_push_keys() -> Result<String, ServerFnError> {
+    use crate::server_fns::guard::{forbidden, require_context, require_session, state};
+    use crate::server_fns::support::actor_label;
+    use cobalt_core::authz::can_administer_system;
+
+    let session = require_session().await?;
+    let context = require_context().await?;
+    if !can_administer_system(&context) {
+        return Err(forbidden());
+    }
+    let app = state();
+    let actor = cobalt_core::models::common::ActorRef::User(session.user.clone());
+    let public = crate::push_service::regenerate(&app.db, &app.cipher, actor)
+        .await
+        .map_err(ServerFnError::new)?;
+    let label = actor_label(&app.db, &session.user).await?;
+    audit(
+        &app.db,
+        &session.user,
+        &label,
+        "regenerate_push_keys",
+        "notification",
+    )
+    .await;
+    Ok(public)
 }
