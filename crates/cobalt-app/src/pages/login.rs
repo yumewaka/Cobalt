@@ -62,6 +62,9 @@ fn LoginForm(info: LoginScreenInfo) -> impl IntoView {
     let password_error = RwSignal::new(Option::<String>::None);
     let form_error = RwSignal::new(Option::<String>::None);
     let destination = return_path();
+    // SSO の戻り口（`/api/sso/callback`）は結果を `?sso=` に載せてここへ戻す
+    // （E-01-09、screen_login.md §7）。
+    let sso_notice = sso_notice();
 
     // A rejected attempt clears the password field and puts the cursor back
     // in it (`design/screen_login.md` E-01-03).
@@ -131,6 +134,9 @@ fn LoginForm(info: LoginScreenInfo) -> impl IntoView {
 
     view! {
         <form on:submit=submit>
+            {sso_notice.map(|notice| view! {
+                <p class="alert alert-error" role="alert">{notice}</p>
+            })}
             <Show when=move || form_error.get().is_some()>
                 <p class="alert alert-error" role="alert">
                     {move || form_error.get().unwrap_or_default()}
@@ -347,6 +353,17 @@ fn return_path() -> String {
         .with_untracked(|params| params.get("next").map(|value| value.to_string()))
         .filter(|next| next.starts_with('/') && !next.starts_with("//"))
         .unwrap_or_else(|| "/".to_string())
+}
+
+/// What the SSO callback reported, as the sentence the screen shows.
+fn sso_notice() -> Option<&'static str> {
+    let query = use_query_map();
+    let word = query.with_untracked(|params| params.get("sso").map(|value| value.to_string()))?;
+    match word.as_str() {
+        "unregistered" => Some(messages::LOGIN_SSO_UNREGISTERED),
+        "unavailable" => Some("SSO は現在利用できません。システム設定を確認してください"),
+        _ => Some(messages::LOGIN_SSO_FAILED),
+    }
 }
 
 /// Move the browser to `path`. A full navigation, so the shell's session gate

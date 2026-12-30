@@ -1,0 +1,16 @@
+# 検証用の OIDC 発行者（Dex）。SSO（E-01-07〜E-01-09）を手元で一巡するためのもので、
+# 配備には含めない。本物の発行者は Magnetite（設定は S-14-2）。
+#
+#   docker compose up -d
+#   発行者URL: http://127.0.0.1:5556/dex   クライアントID: cobalt   秘密: cobalt-dev-secret
+#   利用者: a-081523@cobalt.test ／ password（静的な試験用。cobalt 側に同じメールの利用者が要る）
+#
+# 発行者が http なのは loopback に限って許している（`cobalt_core::settings::issuer_scheme_allowed`）。
+services:
+  dex:
+    image: ghcr.io/dexidp/dex:v2.41.1
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    ports:
+      - "127.0.0.1:5556:5556"
+    volumes:
+      - ./config.yaml:/etc/dex/config.yaml:ro

@@ -58,6 +58,8 @@ pub const LOGIN_FAILED: &str = "ユーザIDまたはパスワードが正しく�
 pub const LOGIN_NOT_REGISTERED: &str =
     "このアカウントは cobalt に登録されていません。管理者に登録を依頼してください";
 /// SSO の認可フローが失敗・中断したとき。
+pub const LOGIN_SSO_UNREGISTERED: &str =
+    "このアカウントは cobalt に登録されていません。管理者に登録を依頼してください";
 pub const LOGIN_SSO_FAILED: &str = "SSO でのログインに失敗しました。時間をおいて再試行してください";
 /// サーバに到達できないとき。
 pub const LOGIN_UNREACHABLE: &str = "サーバに接続できません。ネットワークを確認してください";

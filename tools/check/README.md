@@ -28,6 +28,7 @@ node tools/check/<script>.mjs --base http://127.0.0.1:3000 --email <管理者> -
 | `mail-attach-check.mjs` | メールの添付送信（作成画面から 300MB まで） | `--email` `--password` |
 | `body-limit-check.mjs` | 2MB 超のアップロードがストレージとチャットで通るか | 同上 |
 | `overtime-fill.mjs` | 残業超過の通知（E-18-11）のために勤怠を埋める | 同上 |
+| `sso-check.mjs` | SSO（OIDC）ログイン：設定→初回ログインで結び付け→2回目→未登録→「連携済み」。発行者は `deploy/dev-sso`（Dex） | `--email` `--password` `--issuer` `--client` `--secret` `--sso-user` `--sso-pass` `--stranger` `--org` |
 | `meeting-check.mjs` | Web会議：作成→ロビー→入室→ゲストの要求と許可→録画→退出。LiveKit（`deploy/media`）が要る | `--email` `--password` `--guest-email` `--guest-password` `--rec-exchange` `--rec-egress` |
 
 スクリプトの中のパスワードらしき文字列（`Check-A-<時刻>-Passw0rd` など）は、

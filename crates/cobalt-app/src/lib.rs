@@ -34,6 +34,8 @@ pub mod schedule_service;
 #[cfg(feature = "ssr")]
 pub mod settings_service;
 #[cfg(feature = "ssr")]
+pub mod sso_service;
+#[cfg(feature = "ssr")]
 pub mod state;
 #[cfg(feature = "ssr")]
 pub mod storage_service;

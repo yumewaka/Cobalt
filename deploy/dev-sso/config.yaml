@@ -1,0 +1,35 @@
+# Dex の設定（検証用）。`docker-compose.yml` の注記を参照。
+issuer: http://127.0.0.1:5556/dex
+
+storage:
+  type: memory
+
+web:
+  http: 0.0.0.0:5556
+
+# 同意画面を挟まない。実機確認を機械で回すため。
+oauth2:
+  skipApprovalScreen: true
+  responseTypes: ["code"]
+
+staticClients:
+  - id: cobalt
+    name: cobalt
+    secret: cobalt-dev-secret
+    redirectURIs:
+      - http://127.0.0.1:3000/api/sso/callback
+      - http://127.0.0.1:3100/api/sso/callback
+
+enablePasswordDB: true
+
+# bcrypt("password")。Dex の文書にある例の値。
+staticPasswords:
+  - email: a-081523@cobalt.test
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+    username: 検証 太郎
+    userID: 2b3c4d5e-0001-4000-8000-000000000001
+  # cobalt に居ない人。E-01-09（未登録）の確認に使う。
+  - email: nobody@cobalt.test
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+    username: 誰でもない
+    userID: 2b3c4d5e-0002-4000-8000-000000000002

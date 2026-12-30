@@ -83,7 +83,7 @@ pub async fn probe_issuer(issuer: &str) -> Result<(), String> {
     if issuer.is_empty() {
         return Err("発行者URLを入力してください".to_string());
     }
-    if !issuer.starts_with("https://") {
+    if !cobalt_core::settings::issuer_scheme_allowed(issuer) {
         return Err(cobalt_core::messages::SSO_ISSUER_SCHEME.to_string());
     }
     let document = format!("{issuer}/.well-known/openid-configuration");

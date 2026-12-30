@@ -80,7 +80,7 @@ pub fn validate_storage(settings: &StorageSettings) -> CoreResult<()> {
 pub fn validate_auth(settings: &AuthSettings, secret_already_stored: bool) -> CoreResult<()> {
     if settings.sso_enabled {
         let issuer = settings.sso_issuer_url.trim();
-        if !issuer.starts_with("https://") {
+        if !issuer_scheme_allowed(issuer) {
             return Err(CoreError::validation(
                 "sso_issuer_url",
                 messages::SSO_ISSUER_SCHEME,
@@ -553,5 +553,39 @@ mod turn_tests {
         // 0 は「失効済み」を配ることになる。
         assert!(validate_credential_ttl(0).is_err());
         assert!(validate_credential_ttl(25).is_err());
+    }
+}
+
+/// Whether an issuer URL may be used at all.
+///
+/// `https://` as the data model requires (`07_data_model.md` §9.4). The one
+/// exception is a loopback address over plain http — a provider run on the
+/// same machine for verification (`deploy/dev-sso/`). Loopback traffic
+/// cannot be intercepted from outside the host, which is what the rule is
+/// protecting against.
+#[must_use]
+pub fn issuer_scheme_allowed(issuer: &str) -> bool {
+    if issuer.starts_with("https://") {
+        return true;
+    }
+    let Some(rest) = issuer.strip_prefix("http://") else {
+        return false;
+    };
+    let host = rest.split(['/', ':', '?']).next().unwrap_or_default();
+    matches!(host, "127.0.0.1" | "localhost" | "[::1]")
+}
+
+#[cfg(test)]
+mod issuer_scheme_tests {
+    use super::issuer_scheme_allowed;
+
+    #[test]
+    fn only_https_or_loopback_passes() {
+        assert!(issuer_scheme_allowed("https://sso.example.jp"));
+        assert!(issuer_scheme_allowed("http://127.0.0.1:5556/dex"));
+        assert!(issuer_scheme_allowed("http://localhost:5556/dex"));
+        assert!(!issuer_scheme_allowed("http://sso.example.jp"));
+        assert!(!issuer_scheme_allowed("http://127.0.0.1.example.jp"));
+        assert!(!issuer_scheme_allowed(""));
     }
 }

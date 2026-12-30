@@ -606,7 +606,7 @@ async fn describe_storage(
 fn redirect_uri() -> String {
     // 公開URLを設定として持たせるところまでは仕様が求めていないので、
     // 経路だけを示す。SSO 側にはこの末尾を自分の基底URLに足してもらう。
-    "/auth/callback".to_string()
+    "/api/sso/callback".to_string()
 }
 
 /// `None` for an empty string, so an unset field stays absent in storage.

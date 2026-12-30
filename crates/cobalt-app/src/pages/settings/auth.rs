@@ -108,7 +108,7 @@ pub fn AuthView(settings: SettingsView, revision: RwSignal<u32>) -> impl IntoVie
 
     // E-14-04: 接続設定が埋まるまでは、有効にさせない。
     let sso_ready = move || {
-        issuer.get().trim().starts_with("https://")
+        cobalt_core::settings::issuer_scheme_allowed(issuer.get().trim())
             && !client_id.get().trim().is_empty()
             && (secret_stored || !client_secret.get().trim().is_empty())
     };

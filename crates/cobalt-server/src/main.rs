@@ -32,6 +32,7 @@ mod files;
 mod jobs;
 mod mail;
 mod meeting;
+mod sso;
 mod startup;
 
 /// Refuse to start without the table that maps the hashed asset names.
@@ -272,6 +273,8 @@ async fn run() -> anyhow::Result<()> {
         .merge(chat::router(state.clone()))
         // 課題と申請の添付。受け口と配信、どちらも本文が大きい。
         .merge(attachments::router(state.clone()))
+        // SSO の入口と戻り口。セッションの無い相手が叩くので /api/ の下に置く。
+        .merge(sso::router(state.clone()))
         // メールの添付も同じ理由でここに置く（本文はサーバ関数）。
         .merge(mail::router(state))
         .leptos_routes(&leptos_options, routes, {

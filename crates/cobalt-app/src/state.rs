@@ -75,6 +75,9 @@ pub struct AppState {
     /// underneath, and a request that lands mid-way would read half of one
     /// state and half of another.
     pub maintenance: Arc<RwLock<bool>>,
+    /// SSO logins that went to the issuer and have not come back yet
+    /// (`sso_service`). Process memory: one process, ten-minute lifetime.
+    pub sso_pending: crate::sso_service::PendingLogins,
 }
 
 /// The nudge that tells a listening browser one space is worth re-reading.
@@ -134,6 +137,7 @@ impl AppState {
             chat_feed: ChatFeed::default(),
             outbox: Outbox::new(outbox_root),
             maintenance: Arc::new(RwLock::new(false)),
+            sso_pending: crate::sso_service::PendingLogins::default(),
         }
     }
 

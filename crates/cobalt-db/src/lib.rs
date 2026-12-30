@@ -34,6 +34,7 @@ mod search;
 mod secrets;
 mod sessions;
 mod settings;
+mod sso;
 mod storage_nodes;
 mod storage_tree;
 mod store;

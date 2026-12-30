@@ -149,7 +149,11 @@ pub async fn get_user_detail(user_id: String) -> Result<UserDetail, ServerFnErro
             .await
             .map_err(to_server_error)?
             .is_some(),
-        sso_linked: false,
+        sso_linked: db
+            .sso_link_of(&id)
+            .await
+            .map_err(to_server_error)?
+            .is_some(),
         affiliations: affiliation_rows,
         grants: grant_rows(&departments, &direct, GrantSource::Direct),
         inherited_grants: inherited,
