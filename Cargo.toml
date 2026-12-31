@@ -43,8 +43,8 @@ uuid = { version = "1", features = ["v4", "serde", "js"] }
 # **Raise both together with the installed CLI, never one alone.** A machine-wide
 # `cargo install wasm-bindgen-cli` from another project replaced the CLI on
 # 2026-09-05 and the build stopped with a schema mismatch and no other clue.
-wasm-bindgen = "=0.2.126"
-web-sys = "=0.3.103"
+wasm-bindgen = "=0.2.131"
+web-sys = "=0.3.108"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 thiserror = "2"

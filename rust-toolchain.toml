@@ -4,6 +4,9 @@
 # 間接依存 `diskann-wide` を通せず、ビルドが止まった（配備報告 F-02）。
 # magnetite-migrate は同じ罠を先に踏んで据え置いており、その日付が復旧の
 # 決め手になった。上げるときは全ワークスペースを通してから、日付ごと書く。
+# 2026-12-31 に nightly-2026-11-07 を試したが、同じ `diskann`（0.56.0、SurrealDB 3.3.5 が
+# 固定）が trait solver の違いで通らない。SurrealDB が diskann の修正版（0.64）を取り込む
+# までは、この日付から動かせない（確定事項ログ 2026-12-31）。
 channel = "nightly-2026-08-17"   # 1.100.0-nightly (34baba539 2026-08-16)
 targets = ["wasm32-unknown-unknown"]
 # **版を据え置くと、component は付いてこない。** rustup は指定された版を
